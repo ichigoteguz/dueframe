@@ -1,0 +1,47 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}Budgets and reports · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div><h1>Budgets &amp; reports</h1><p>Compare posted spending with your monthly category limits.</p></div>
+  <div class="actions"><a class="button secondary" href="{% url 'classification' %}">Manage categories</a><a class="button primary" href="{% url 'budget_new' %}?month={{ current|date:'Y-m' }}">Add monthly budget</a></div>
+</header>
+<div class="cash-flow-panels">
+  <section class="panel">
+    <div class="panel-head">{% include 'ledger/report_month.html' %}</div>
+    <div class="data-card">
+      <dl class="account-stats">
+        <div><dt>Net spending</dt><dd>{{ summary.spending|money }}</dd><small>{{ uncategorized|money }} uncategorized</small></div>
+        <div><dt>Earned income</dt><dd>{{ summary.earned|money }}</dd><small>{{ summary.other_income|money }} in other income</small></div>
+        <div><dt>Regular support</dt><dd>{{ summary.regular_support|money }}</dd></div>
+        <div><dt>Exceptional assistance</dt><dd>{{ summary.assistance|money }}</dd></div>
+        <div><dt>Incoming loan repayments</dt><dd>{{ summary.loan_returns|money }}</dd></div>
+        <div><dt>Credit card repayments</dt><dd>{{ summary.card_payments|money }}</dd></div>
+      </dl>
+      {% if summary.review %}<p class="notice">{{ summary.review }} linked record{{ summary.review|pluralize }} changed. Review in <a href="{% url 'transactions' %}?month={{ current|date:'Y-m' }}">Transactions</a> to include these entries in reports.</p>{% endif %}
+    </div>
+    <div class="table-scroll">
+      <table class="tracker">
+        <thead><tr><th scope="col">Category</th><th scope="col">Budget</th><th scope="col">Net spent</th><th scope="col">Remaining</th></tr></thead>
+        <tbody>{% for category, budget, spent, remaining in rows %}
+          <tr><th scope="row">{{ category }}</th><td data-label="Budget">{% if budget %}<a href="{% url 'budget_edit' budget.pk %}">{{ budget.limit_cents|money }}</a>{% else %}—{% endif %}</td><td data-label="Net spent">{{ spent|money }}</td><td data-label="Remaining" {% if remaining < 0 %}class="warning-text"{% endif %}>{{ remaining|money }}</td></tr>
+        {% empty %}<tr><td colspan="4" class="empty">Add a category and set its monthly budget to begin.</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Six-month history</h2></div>
+    <div class="table-scroll">
+      <table>
+        <thead><tr><th scope="col">Month</th><th scope="col">Net spending</th><th scope="col">Earned income</th><th scope="col">Regular support</th><th scope="col">Exceptional assistance</th><th scope="col">Incoming loan repayments</th><th scope="col">Credit card repayments</th></tr></thead>
+        <tbody>{% for month, totals in history %}<tr><th scope="row"><a href="?month={{ month|date:'Y-m' }}">{{ month|date:'M Y' }}</a></th><td>{{ totals.spending|money }}</td><td>{{ totals.earned|money }}</td><td>{{ totals.regular_support|money }}</td><td>{{ totals.assistance|money }}</td><td>{{ totals.loan_returns|money }}</td><td>{{ totals.card_payments|money }}</td></tr>{% endfor %}</tbody>
+      </table>
+    </div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Balance snapshots</h2></div>
+    <ul class="event-list">{% for snapshot in snapshots %}
+      <li><div class="event-name"><strong>{{ snapshot.account }}</strong><small>{{ snapshot.as_of|date:'M j, Y' }}</small></div><span class="event-value">{{ snapshot.balance_cents|money }}</span></li>
+    {% empty %}<li class="empty">No dated balances saved for this month.</li>{% endfor %}</ul>
+  </section>
+</div>
+{% endblock %}

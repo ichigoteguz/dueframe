@@ -1,0 +1,8 @@
+{% extends 'ledger/base.html' %}
+{% block title %}Delete statement import · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head"><div><a class="back" href="{% url 'statement_import_review' batch.pk %}">‹ Statement import</a><h1>Delete statement import</h1><p>{{ batch.account }} · {{ batch.source }}</p></div></header>
+<section class="panel data-card"><p>You can restore this statement from <strong>Deleted imports</strong>.{% if batch.committed_at %} Transactions and balances already saved from this import stay in your records.{% endif %}</p>
+  <form class="actions" method="post">{% csrf_token %}<button class="button primary" type="submit">Delete statement import</button><a class="button secondary" href="{% url 'statement_import_review' batch.pk %}">Cancel</a></form>
+</section>
+{% endblock %}

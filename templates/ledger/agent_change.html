@@ -1,0 +1,13 @@
+{% extends 'ledger/base.html' %}
+{% block title %}Agent change · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head"><div><a class="back" href="{% url 'agents' %}">‹ Agent access</a><h1>{{ title }}</h1><p>{{ change.grant }} · {{ change.get_state_display }}</p></div></header>
+<section class="panel data-card">
+  <dl class="account-stats"><div><dt>Submitted</dt><dd>{{ change.submitted_at|date:'M j, Y, g:i a' }}</dd></div><div><dt>Resolved</dt><dd>{{ change.resolved_at|date:'M j, Y, g:i a'|default:'—' }}</dd>{% if change.reviewer %}<small>By {{ change.reviewer }}</small>{% endif %}</div></dl>
+  {% if change.message %}<p class="notice">{{ change.message }}</p>{% endif %}
+  {% if before %}<h2>Before</h2><div class="table-scroll"><pre>{{ before }}</pre></div>{% endif %}
+  {% if after %}<h2>{% if change.state == 'pending' %}Proposed record{% else %}Result{% endif %}</h2><div class="table-scroll"><pre>{{ after }}</pre></div>{% endif %}
+  {% if change.operation == 'stage_import' and change.after.import_id %}<p><a href="{% url 'statement_import_review' change.after.import_id %}">Review staged transactions</a></p>{% endif %}
+  {% if change.state == 'pending' %}<form method="post" class="actions">{% csrf_token %}<button type="submit" name="decision" value="approve" class="button primary">Approve change</button><button type="submit" name="decision" value="reject" class="button secondary">Reject change</button></form>{% endif %}
+</section>
+{% endblock %}

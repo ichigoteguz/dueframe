@@ -1,0 +1,12 @@
+import /etc/caddy/Caddyfile
+
+https://{$DUEFRAME_AGENT_HOST} {
+	@agent path /agent/mcp /.well-known/oauth-protected-resource/agent/mcp
+	handle @agent {
+		header X-Content-Type-Options nosniff
+		reverse_proxy web:8000
+	}
+	handle {
+		respond 404
+	}
+}

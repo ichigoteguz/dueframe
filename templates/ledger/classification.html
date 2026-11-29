@@ -1,0 +1,17 @@
+{% extends 'ledger/base.html' %}
+{% block title %}Categories and rules · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head"><div><a class="back" href="{% url 'transactions' %}">‹ Transactions</a><h1>Categories &amp; rules</h1><p>Match a merchant or description, optionally on a specific account. The lowest priority number wins.</p></div></header>
+<div class="dashboard-grid">
+  <section class="panel">
+    <div class="panel-head"><h2>Classification rules</h2><a class="button secondary compact" href="{% url 'classification_new' 'rule' %}">Add rule</a></div>
+    <ul class="event-list">{% for rule in rules %}
+      <li><div class="event-name"><a href="{% url 'classification_edit' 'rule' rule.pk %}">{{ rule.contains }}</a><small>{{ rule.account|default:'Any account' }} · {{ rule.type_label }}{% if rule.category %} · {{ rule.category }}{% endif %} · Priority {{ rule.priority }}</small></div>{% if not rule.active %}<span class="status neutral">Paused</span>{% endif %}</li>
+    {% empty %}<li class="empty">No classification rules yet.</li>{% endfor %}</ul>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Spending categories</h2><a class="button secondary compact" href="{% url 'classification_new' 'category' %}">Add category</a></div>
+    <ul class="event-list">{% for category in categories %}<li><div class="event-name"><a href="{% url 'classification_edit' 'category' category.pk %}">{{ category }}</a></div></li>{% empty %}<li class="empty">Add a category to use it in a budget or transaction.</li>{% endfor %}</ul>
+  </section>
+</div>
+{% endblock %}

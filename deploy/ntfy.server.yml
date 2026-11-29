@@ -1,0 +1,6 @@
+listen-http: ':8080'
+auth-file: /var/lib/ntfy/auth.db
+auth-default-access: deny-all
+cache-file: /var/lib/ntfy/cache.db
+behind-proxy: true
+web-root: disable

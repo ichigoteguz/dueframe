@@ -1,0 +1,24 @@
+{
+	admin off
+	auto_https disable_redirects
+	default_sni {$DUEFRAME_LAN_IP}
+}
+
+https://{$DUEFRAME_LAN_IP} {
+	tls internal
+	encode gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+	}
+
+	handle_path /static/* {
+		root * /srv/static
+		file_server
+	}
+
+	handle {
+		reverse_proxy web:8000
+	}
+}

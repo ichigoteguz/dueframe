@@ -1,0 +1,47 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}{{ step_title }} · Setup guide · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div><h1>Setup guide</h1><p>{% if pending %}{{ pending }} item{{ pending|pluralize }} to review across your imports.{% elif has_import %}Your imported records have been reviewed.{% else %}Set up your accounts and learn how to track bills and payments.{% endif %}</p></div>
+</header>
+<nav class="setup-steps" aria-label="Setup steps">
+  {% for name, title, count in tabs %}<a href="{% url 'setup_step' name %}" {% if name == step %}aria-current="step"{% endif %}><span>{{ title }}</span>{% if count is not None %}<span class="status {% if count %}amber{% else %}green{% endif %}">{% if count %}{{ count }} to review{% else %}Done{% endif %}</span>{% endif %}</a>{% endfor %}
+</nav>
+{% if step == 'guide' %}
+<section class="setup-guide-grid" aria-label="Using Dueframe">
+  <article class="panel data-card"><h2>Start with Overview</h2><p>See upcoming deadlines, overdue items, statement closings, and gaps that need attention. Check the payment route before counting an obligation toward cash due.</p><a href="{% url 'dashboard' %}">Open Overview</a></article>
+  <article class="panel data-card"><h2>Check each billing month</h2><p>Open the monthly tracker, choose a month, and enter confirmed amounts. A blank amount is unknown. Enter zero when your bill confirms nothing is due.</p><a href="{% url 'tracker' %}">Open Monthly tracker</a></article>
+  <article class="panel data-card"><h2>Record and reconcile payments</h2><p>Record a payment as scheduled, processing, or posted. Allocate a split or partial payment to the right obligations. Update the record in Payment history when it posts.</p><a href="{% url 'payments' %}">Open Payment history</a></article>
+  <article class="panel data-card"><h2>Read the calendar</h2><p>Switch between month and week and filter due dates, statement closings, and autopay. Use the contractual due date to track the actual deadline.</p><a href="{% url 'calendar' %}">Open Calendar</a></article>
+  <article class="panel data-card"><h2>Maintain accounts and schedules</h2><p>Keep account types, funding routes, and dated balances current. Use recurring obligations for future months and the tracker for one-time changes.</p><div class="actions"><a href="{% url 'accounts' %}">Accounts</a><a href="{% url 'definitions' %}">Recurring obligations</a></div></article>
+  <article class="panel data-card"><h2>Plan around your paydays</h2><p>Set up income sources and enter the cleared balance and date for each checking or savings account. Use Cash-flow forecast to see projected balances before deposits.</p><div class="actions"><a href="{% url 'income' %}">Income</a><a href="{% url 'forecast' %}">Cash-flow forecast</a></div></article>
+  <article class="panel data-card"><h2>Track spending and debt</h2><p>Record purchases and reconcile payments or deposits in Transactions. Set category limits in Budgets &amp; reports. Use Debt plans to compare payment scenarios and save lender payoff quotes.</p><div class="actions"><a href="{% url 'transactions' %}">Transactions</a><a href="{% url 'budgets' %}">Budgets &amp; reports</a><a href="{% url 'debts' %}">Debt plans</a></div></article>
+  <article class="panel data-card"><h2>Review workbook history and export</h2><p>Revisit your import, download JSON or CSV records, and use the README’s backup and restore steps for a full installation recovery.</p><a href="{% url 'data_tools' %}">Open Import &amp; export</a></article>
+</section>
+{% else %}
+<section class="panel setup-review-panel">
+  <div class="panel-head"><div><h2>{{ step_title }}</h2>
+  {% if step == 'accounts' %}<p>Verify the imported account names, account types, and funding details.</p>
+  {% elif step == 'schedules' %}<p>Check the workbook suggestions against your bills. Activate a schedule only after you verify when it applies.</p>
+  {% elif step == 'amounts' %}<p>Compare each recorded amount with your bills or statements. Record payments separately when you have payment details.</p>
+  {% else %}<p>Classify a blank when you know what it meant. Keep the source only when you want the existing tracker to stand.</p>{% endif %}
+  </div></div>
+  <ul class="event-list setup-review-list">
+    {% if step == 'accounts' %}
+      {% for binding in rows %}<li><div class="event-name"><strong>{{ binding.account }}</strong><small>{% if binding.account.institution %}{{ binding.account.institution }} · {% endif %}{{ binding.account.classification }}</small></div><a class="button secondary compact" href="{% url 'account_edit' binding.account_id %}?review=accounts">Review account</a></li>{% empty %}<li class="empty">No accounts to review.</li>{% endfor %}
+    {% elif step == 'schedules' %}
+      {% for binding in rows %}<li><div class="event-name"><strong>{{ binding.definition }}</strong><small>{{ binding.account }} · {{ binding.source_key }}</small></div><a class="button secondary compact" href="{% url 'definition_edit' binding.definition_id %}?review=schedules">Review schedule</a></li>{% empty %}<li class="empty">No draft schedules to review.</li>{% endfor %}
+    {% elif step == 'amounts' %}
+      {% for item in rows %}<li><div class="event-name"><strong>{{ item.label }}</strong><small>{{ item.billing_month|date:'M Y' }}{% if item.source_cell %} · <code>{{ item.source_cell }}</code>{% endif %} · Workbook amount {{ item.expected_cents|money }}</small></div><div class="actions"><a class="button primary compact" href="{% url 'obligation_edit' item.pk %}?review=amounts">Review amount</a><form method="post" action="{% url 'setup_unknown_amount' item.pk %}">{% csrf_token %}<button class="button secondary compact" type="submit">Keep amount unknown</button></form></div></li>{% empty %}<li class="empty">No imported amounts to verify.</li>{% endfor %}
+    {% else %}
+      {% for entry in rows %}<li><div class="event-name"><strong>{% if entry.binding %}{{ entry.binding.definition }} · {{ entry.month|date:'M Y' }}{% else %}{{ entry.cell }}{% endif %}</strong><small><code>{{ entry.cell }}</code> · {% if entry.disposition == 'blank' %}Blank{% elif entry.disposition == 'unknown' %}Unrecognized value{% elif entry.disposition == 'header-conflict' %}Account header changed{% else %}Conflicts with tracker activity{% endif %}</small>{% if entry.source_value %}<small>{{ entry.source_value }}</small>{% endif %}</div>
+      <form class="actions" method="post" action="{% url 'setup_entry' entry.pk %}">{% csrf_token %}
+        {% if entry.disposition == 'blank' and entry.binding %}<button class="button secondary compact" name="decision" value="unknown-amount" type="submit">Applicable, amount unknown</button><button class="button secondary compact" name="decision" value="not-applicable" type="submit">Not applicable</button>{% endif %}
+        <button class="button secondary compact" name="decision" value="acknowledged" type="submit">Keep source only</button>
+      </form></li>{% empty %}<li class="empty">No unresolved blanks or conflicts.</li>{% endfor %}
+    {% endif %}
+  </ul>
+</section>
+{% endif %}
+{% if next_step %}<div class="actions setup-next"><a class="button secondary" href="{% url 'setup_step' next_step.0 %}">Continue to {{ next_step.1 }} <span aria-hidden="true">→</span></a></div>{% endif %}
+{% endblock %}

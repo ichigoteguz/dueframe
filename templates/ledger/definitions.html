@@ -1,0 +1,9 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}Obligations · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head"><div><p class="kicker">Schedule settings</p><h1>Recurring obligations</h1></div><a class="button primary" href="{% url 'definition_new' %}">Add recurring obligation</a></header>
+<section class="panel"><div class="table-scroll"><table><thead><tr><th scope="col">Obligation</th><th scope="col">Account</th><th scope="col">Frequency</th><th scope="col">Amount per occurrence</th><th scope="col">Rule starts</th><th scope="col">Status</th></tr></thead><tbody>
+{% for definition, rule in entries %}<tr><th scope="row"><a href="{% url 'definition_edit' definition.pk %}">{{ definition.name }}</a></th><td>{{ rule.account|default:'—' }}</td><td>{{ rule.get_frequency_display|default:'—' }}</td><td>{% if rule %}{% if rule.expected_cents is not None %}{{ rule.expected_cents|money }}{% else %}Variable{% endif %}{% else %}—{% endif %}</td><td>{{ rule.effective_month|date:'M Y'|default:'—' }}</td><td>{% if not rule %}<span class="status amber">Draft · needs review</span>{% elif rule.active and rule.account.active %}<span class="status green">Enabled</span>{% else %}<span class="status neutral">Inactive</span>{% endif %}</td></tr>
+{% empty %}<tr><td colspan="6" class="empty">Create a recurring obligation to populate the tracker automatically.</td></tr>{% endfor %}
+</tbody></table></div></section>
+{% endblock %}

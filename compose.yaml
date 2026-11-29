@@ -1,0 +1,75 @@
+name: dueframe
+
+x-app-environment: &app-environment
+  DUEFRAME_DATA_DIR: /var/lib/dueframe
+  DUEFRAME_BACKUP_DIR: /backups
+  DUEFRAME_ALLOWED_HOSTS: ${DUEFRAME_LAN_IP:?Set DUEFRAME_LAN_IP in .env},localhost,127.0.0.1
+  DUEFRAME_TRUST_PROXY: '1'
+  DUEFRAME_NTFY_TOPIC_URL: ${DUEFRAME_NTFY_TOPIC_URL:-}
+
+x-app: &app
+  image: dueframe-local
+  environment: *app-environment
+  volumes:
+    - app_data:/var/lib/dueframe
+    - type: bind
+      source: ${DUEFRAME_BACKUP_HOST_DIR:?Set DUEFRAME_BACKUP_HOST_DIR in .env}
+      target: /backups
+    - static_files:/app/staticfiles
+
+services:
+  web:
+    <<: *app
+    build: .
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://localhost:8000/health/', timeout=3).read()"]
+      interval: 15s
+      timeout: 5s
+      start_period: 25s
+      retries: 4
+
+  backup:
+    <<: *app
+    pull_policy: never
+    command: [python, manage.py, backup_dueframe, --watch]
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+
+  reminders:
+    <<: *app
+    pull_policy: never
+    command: [python, manage.py, send_dueframe_reminders, --watch]
+    environment:
+      <<: *app-environment
+      DUEFRAME_NTFY_TOKEN: ${DUEFRAME_NTFY_TOKEN:-}
+    volumes:
+      - app_data:/var/lib/dueframe
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+    environment:
+      DUEFRAME_LAN_IP: ${DUEFRAME_LAN_IP:?Set DUEFRAME_LAN_IP in .env}
+    ports:
+      - "${DUEFRAME_LAN_IP}:443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+      - static_files:/srv/static:ro
+
+volumes:
+  app_data:
+  static_files:
+  caddy_data:
+  caddy_config:

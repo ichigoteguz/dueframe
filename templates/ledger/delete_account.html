@@ -1,0 +1,13 @@
+{% extends 'ledger/base.html' %}
+{% block title %}Delete account · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Delete account</h1><p>{{ account }}</p></div></header>
+<section class="panel data-card edit-form">
+  <p>This moves the account to Deleted and pauses its recurring schedule. Past obligations and payment records stay available. You can restore the account as inactive.</p>
+  <form class="actions" method="post">
+    {% csrf_token %}
+    <button class="button account-delete-button" type="submit">Delete account</button>
+    <a class="button secondary" href="{% url 'accounts' %}?status={{ status }}">Cancel</a>
+  </form>
+</section>
+{% endblock %}

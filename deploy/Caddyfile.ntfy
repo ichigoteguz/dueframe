@@ -1,0 +1,10 @@
+{
+	admin off
+	auto_https disable_redirects
+	default_sni {$DUEFRAME_NTFY_LAN_IP}
+}
+
+https://{$DUEFRAME_NTFY_LAN_IP}:8443, https://ntfy-gateway:8443 {
+	tls internal
+	reverse_proxy ntfy:8080
+}

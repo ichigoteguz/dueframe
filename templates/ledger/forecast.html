@@ -1,0 +1,52 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}Cash-flow forecast · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div><h1>Cash-flow forecast</h1><p>{{ today|date:'M j, Y' }} through {{ end|date:'M j, Y' }}</p></div>
+  <a class="button secondary" href="{% url 'income' %}">Manage income</a>
+</header>
+<nav class="actions account-filters" aria-label="Forecast window">
+  {% for days in windows %}<a class="button {% if window == days %}primary{% else %}secondary{% endif %}" href="?days={{ days }}" {% if window == days %}aria-current="page"{% endif %}>{{ days }} days</a>{% endfor %}
+</nav>
+<div class="cash-flow-panels">
+{% if unassigned %}
+<details class="panel">
+  <summary>{{ unassigned|length }} unassigned cash outflow{{ unassigned|pluralize }}</summary>
+  <ul class="event-list">{% for label, reason, href in unassigned %}<li><div class="event-name"><a href="{{ href }}">{{ label }}</a><small>{{ reason }}</small></div></li>{% endfor %}</ul>
+</details>
+{% endif %}
+{% for report in reports %}
+<section class="panel">
+  <div class="panel-head">
+    <div><h2>{{ report.account }}</h2>{% if report.account.balance_as_of %}<p>Balance recorded {{ report.account.balance_as_of|date:'M j, Y' }}</p>{% endif %}</div>
+    <a href="{% url 'account_edit' report.account.pk %}">Update balance</a>
+  </div>
+  <div class="data-card">
+    <dl class="account-stats">
+      <div><dt>Starting balance today</dt><dd>{{ report.opening|money }}</dd></div>
+      <div><dt>Projected ending balance</dt><dd>{{ report.closing|money }}</dd></div>
+      <div><dt>Known expected income</dt><dd>{{ report.income|money }}</dd></div>
+      <div><dt>Known cash outflows</dt><dd>{{ report.expenses|money }}</dd></div>
+    </dl>
+    {% if report.shortfall %}<p class="notice"><span class="status red">Projected shortfall</span> <strong>{{ report.shortfall.1|money }}</strong> on {{ report.shortfall.0|date:'M j, Y' }}.</p>
+    {% elif report.opening is not None %}<p class="quiet">The amounts included in this projection show no shortfall.</p>{% endif %}
+    {% if report.opening is None %}<p class="notice">Enter a current cleared balance and its date to project this account’s running balance.</p>{% endif %}
+    {% if report.stale %}<p class="notice">The last balance is more than 7 days old. Update it to include activity that hasn’t been recorded here.</p>{% endif %}
+    {% if report.unknown %}<p class="notice">{{ report.unknown }} expected item{{ report.unknown|pluralize }} with an unknown amount. These amounts are excluded from the running balance.</p>{% endif %}
+    {% if report.issues %}<ul class="allocation-list">{% for label, reason, href in report.issues %}<li><a href="{{ href }}">{{ label }}</a><span>{{ reason }}</span></li>{% endfor %}</ul>{% endif %}
+  </div>
+  {% if report.rows %}
+  <div class="table-scroll">
+    <table>
+      <thead><tr><th scope="col">Date</th><th scope="col">Activity</th><th scope="col">Amount</th><th scope="col">Before deposit</th><th scope="col">Balance after</th></tr></thead>
+      <tbody>{% for flow, before, after in report.rows %}
+        <tr><td>{{ flow.on|date:'M j' }}</td><th scope="row"><a href="{{ flow.href }}">{{ flow.label }}</a>{% if flow.income %} <span class="status blue">Expected deposit</span>{% elif flow.transfer %} <span class="status blue">Savings transfer</span>{% elif flow.estimated %} <span class="status neutral">Estimate</span>{% endif %}</th><td>{% if flow.cents is None %}Unknown{% else %}{{ flow.cents|money }}{% endif %}</td><td>{% if flow.income %}{{ before|money }}{% else %}—{% endif %}</td><td>{{ after|money }}</td></tr>
+      {% endfor %}</tbody>
+    </table>
+  </div>
+  {% else %}<p class="empty standalone">No dated activity to project in this window.</p>{% endif %}
+</section>
+{% empty %}<p class="empty standalone">Add an active <a href="{% url 'account_new' %}">checking or savings account</a> to start a forecast.</p>{% endfor %}
+{% if reports %}<p class="quiet">Use cleared balances and record deposits after they arrive. The forecast rolls forward activity after the saved balance date. On the same day it applies bills, deposits, then deposit-based savings transfers.</p>{% endif %}
+</div>
+{% endblock %}

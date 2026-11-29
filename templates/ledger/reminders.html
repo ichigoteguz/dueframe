@@ -1,0 +1,46 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}Reminders · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div><h1>Reminders</h1><p>Open bills and card payments by due date.</p></div>
+  <a class="button secondary" href="{% url 'tracker' %}">Open monthly tracker</a>
+</header>
+<div class="dashboard-grid">
+  <section class="panel">
+    <div class="panel-head"><div><h2>Bills to review</h2><p>{{ rows|length }} open through {{ through|date:'M j, Y' }}</p></div></div>
+    <ul class="event-list">
+      {% for item, state in rows %}
+      <li>
+        <div class="date-chip"><span>{{ item.due_on|date:'M' }}</span><strong>{{ item.due_on|date:'j' }}</strong></div>
+        <div class="event-name">
+          <a href="{% url 'obligation_edit' item.pk %}">{{ item.label }}</a>
+          <small>{{ item.due_on|date:'M j, Y' }} · {{ state.label }}{% if state.uses_interest_target %} · Interest-avoidance{% endif %}</small>
+        </div>
+        <span class="event-value">{% if state.remaining is None %}Unknown{% else %}{{ state.remaining|money }}{% endif %}</span>
+      </li>
+      {% empty %}<li class="empty">No open bills in your reminder window.</li>{% endfor %}
+    </ul>
+  </section>
+  <section>
+    <form method="post" class="panel data-card">
+      <h2>Reminder settings</h2>
+      {% csrf_token %}{{ form.non_field_errors }}
+      <div class="form-grid">
+        <div class="field">{{ form.lead_days.as_field_group }}</div>
+        <div class="field">{{ form.include_overdue.as_field_group }}</div>
+        {% if ntfy_configured %}
+        <div class="field">{{ form.digest_time.as_field_group }}</div>
+        <div class="field">{{ form.ntfy_enabled.as_field_group }}</div>
+        {% endif %}
+      </div>
+      {% if ntfy_configured %}
+        <p class="quiet">Sends one message on days with open reminders. Bill details are available after signing in to Dueframe.</p>
+        {% if preferences.last_digest_on %}<p class="quiet">Last attempt {{ preferences.last_digest_on|date:'M j, Y' }} · {{ preferences.get_last_digest_status_display }}</p>{% endif %}
+      {% else %}
+        <p class="quiet">Phone notifications require a self-hosted ntfy topic configured on this installation.</p>
+      {% endif %}
+      <div class="actions"><button class="button primary" type="submit">Save settings</button></div>
+    </form>
+  </section>
+</div>
+{% endblock %}

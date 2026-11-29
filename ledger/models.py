@@ -1,0 +1,875 @@
+import re
+import uuid
+from datetime import date, time
+from decimal import Decimal, ROUND_HALF_UP
+
+from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import MaxValueValidator, MinValueValidator
+from django.db import models
+from django.db.models import F, Q
+from django.db.models.functions import Lower
+from django.utils import timezone
+
+
+class AccountKind(models.TextChoices):
+    CHECKING = 'checking', 'Checking'
+    SAVINGS = 'savings', 'Savings'
+    CREDIT = 'credit', 'Credit card'
+    LOAN = 'loan', 'Loan'
+    BNPL = 'bnpl', 'Buy now, pay later'
+    BILLER = 'biller', 'Biller or merchant'
+    UTILITY = 'utility', 'Utility provider'
+    OTHER = 'other', 'Other / needs review'
+
+
+BALANCE_ACCOUNT_KINDS = (AccountKind.CHECKING, AccountKind.SAVINGS, AccountKind.CREDIT, AccountKind.LOAN,
+                         AccountKind.BNPL, AccountKind.OTHER)
+CASH_ACCOUNT_KINDS = (AccountKind.CHECKING, AccountKind.SAVINGS)
+
+
+class UtilityCategory(models.TextChoices):
+    ELECTRICITY = 'electricity', 'Electricity'
+    GAS = 'gas', 'Natural gas'
+    WATER = 'water', 'Water & sewer'
+    INTERNET = 'internet', 'Internet (ISP)'
+    PHONE = 'phone', 'Phone service'
+    WASTE = 'waste', 'Trash & recycling'
+    OTHER = 'other', 'Other utility'
+
+
+class Route(models.TextChoices):
+    CASH = 'cash', 'Cash-funded bill'
+    SETTLEMENT = 'settlement', 'Card payment'
+    CARD = 'card', 'Card-funded bill'
+    UNKNOWN = 'unknown', 'Funding unclassified'
+
+
+class Institution(models.Model):
+    name = models.CharField(max_length=120, unique=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
+class CustomAccountKind(models.Model):
+    name = models.CharField(max_length=80)
+    base_kind = models.CharField(max_length=12, choices=AccountKind)
+
+    class Meta:
+        ordering = ['name']
+        constraints = [models.UniqueConstraint(Lower('name'), name='unique_custom_account_kind_name')]
+
+    def __str__(self):
+        return self.name
+
+
+class AccountQuerySet(models.QuerySet):
+    def available(self, *existing_ids):
+        return self.filter(Q(deleted_at__isnull=True) | Q(pk__in=existing_ids))
+
+
+class Account(models.Model):
+    institution = models.ForeignKey(Institution, on_delete=models.PROTECT, null=True, blank=True)
+    name = models.CharField(max_length=120)
+    nickname = models.CharField(max_length=120, blank=True)
+    kind = models.CharField(max_length=12, choices=AccountKind, default=AccountKind.OTHER)
+    custom_kind = models.ForeignKey(CustomAccountKind, on_delete=models.PROTECT, null=True, blank=True)
+    utility_category = models.CharField(max_length=12, choices=UtilityCategory, blank=True, default='')
+    active = models.BooleanField(default=True)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+    credit_limit_cents = models.PositiveBigIntegerField(null=True, blank=True)
+    standard_apr = models.DecimalField(max_digits=7, decimal_places=4, null=True, blank=True)
+    balance_cents = models.BigIntegerField(null=True, blank=True)
+    balance_as_of = models.DateField(null=True, blank=True)
+    default_funding = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True)
+    objects = AccountQuerySet.as_manager()
+
+    class Meta:
+        ordering = ['name', 'id']
+        constraints = [
+            models.CheckConstraint(condition=Q(standard_apr__gte=0) | Q(standard_apr__isnull=True),
+                                   name='account_nonnegative_apr'),
+            models.CheckConstraint(condition=Q(deleted_at__isnull=True) | Q(active=False),
+                                   name='deleted_account_is_inactive'),
+        ]
+
+    def clean(self):
+        if self.custom_kind_id and not CustomAccountKind.objects.filter(pk=self.custom_kind_id, base_kind=self.kind).exists():
+            raise ValidationError('Choose the account type that matches the custom kind.')
+        if (self.balance_cents is None) != (self.balance_as_of is None):
+            raise ValidationError('Enter both the balance and its effective date.')
+        if self.pk and self.default_funding_id == self.pk:
+            raise ValidationError({'default_funding': 'Choose a different funding account.'})
+
+    def __str__(self):
+        return self.nickname or self.name
+
+    @property
+    def tracks_balance(self):
+        return self.kind in BALANCE_ACCOUNT_KINDS
+
+    @property
+    def classification(self):
+        label = self.custom_kind.name if self.custom_kind_id else self.get_kind_display()
+        if self.kind == AccountKind.UTILITY and self.utility_category:
+            return f'{label} · {self.get_utility_category_display()}'
+        return label
+
+
+class PromotionKind(models.TextChoices):
+    ZERO_APR = 'zero_apr', 'Introductory 0% APR'
+    EQUAL_PAY = 'equal_pay', 'Equal Pay'
+    DEFERRED_INTEREST = 'deferred_interest', 'Deferred interest'
+
+
+class Promotion(models.Model):
+    account = models.ForeignKey(Account, on_delete=models.PROTECT, related_name='promotions')
+    definition = models.ForeignKey('Definition', on_delete=models.PROTECT, related_name='promotions', null=True, blank=True)
+    name = models.CharField(max_length=100, blank=True)
+    kind = models.CharField(max_length=20, choices=PromotionKind, default=PromotionKind.ZERO_APR)
+    starts_on = models.DateField(null=True, blank=True)
+    expires_on = models.DateField()
+    target_on = models.DateField(null=True, blank=True)
+    installment_cents = models.PositiveBigIntegerField(null=True, blank=True)
+    use_account_balance = models.BooleanField(default=False)
+    balance_cents = models.PositiveBigIntegerField(null=True, blank=True)
+    balance_as_of = models.DateField(default=timezone.localdate)
+    monthly_due_day = models.PositiveSmallIntegerField(null=True, blank=True,
+                                                      validators=[MinValueValidator(1), MaxValueValidator(31)])
+
+    class Meta:
+        ordering = ['expires_on', 'id']
+        constraints = [
+            models.CheckConstraint(condition=Q(use_account_balance=True) | Q(balance_cents__isnull=False),
+                                   name='promotion_has_balance_source'),
+            models.CheckConstraint(condition=Q(starts_on__isnull=True) | Q(starts_on__lte=F('expires_on')),
+                                   name='promotion_start_not_after_expiration'),
+            models.CheckConstraint(condition=Q(target_on__isnull=True) | Q(target_on__lt=F('expires_on')),
+                                   name='promotion_target_before_expiration'),
+            models.CheckConstraint(condition=Q(target_on__isnull=True) | Q(starts_on__isnull=True)
+                                              | Q(target_on__gte=F('starts_on')),
+                                   name='promotion_target_on_or_after_start'),
+            models.CheckConstraint(condition=Q(kind=PromotionKind.ZERO_APR) | Q(use_account_balance=False),
+                                   name='non_intro_promotion_has_separate_balance'),
+            models.CheckConstraint(condition=(Q(kind=PromotionKind.EQUAL_PAY, installment_cents__gt=0,
+                                                installment_cents__isnull=False)
+                                              | (~Q(kind=PromotionKind.EQUAL_PAY) & Q(installment_cents__isnull=True))),
+                                   name='equal_pay_has_installment'),
+        ]
+
+    def clean(self):
+        if self.expires_on and not 1900 <= self.expires_on.year <= 2200:
+            raise ValidationError({'expires_on': 'Enter a date between 1900 and 2200.'})
+        if self.starts_on:
+            if not 1900 <= self.starts_on.year <= 2200:
+                raise ValidationError({'starts_on': 'Enter a date between 1900 and 2200.'})
+            if self.expires_on and self.starts_on > self.expires_on:
+                raise ValidationError({'starts_on': 'Choose a start date on or before expiration.'})
+        if self.target_on and (not 1900 <= self.target_on.year <= 2200
+                               or self.expires_on and self.target_on >= self.expires_on
+                               or self.starts_on and self.target_on < self.starts_on):
+            raise ValidationError({'target_on': 'Choose a target on or after the start date and before expiration.'})
+        if self.kind != PromotionKind.EQUAL_PAY and self.installment_cents is not None:
+            raise ValidationError('Enter a contractual installment only for Equal Pay.')
+        if self.kind == PromotionKind.EQUAL_PAY and not self.installment_cents:
+            raise ValidationError('Enter the issuer’s installment for Equal Pay.')
+        if self.kind != PromotionKind.ZERO_APR and self.use_account_balance:
+            raise ValidationError({'use_account_balance': 'Enter a separate balance for this agreement.'})
+        today = timezone.localdate()
+        if self.expires_on and self.expires_on >= today and (self.use_account_balance or self.balance_cents):
+            other_active = Promotion.objects.filter(account_id=self.account_id, expires_on__gte=today).exclude(pk=self.pk)
+            if self.use_account_balance and other_active.exclude(kind=PromotionKind.ZERO_APR).filter(balance_cents__gt=0).exists():
+                raise ValidationError({'use_account_balance': 'Enter a separate balance when this card has another type of agreement.'})
+            if self.kind != PromotionKind.ZERO_APR and other_active.filter(use_account_balance=True).exists():
+                raise ValidationError('On this card, switch the 0% APR promotion to its separate balance before adding another agreement.')
+        if (self.definition_id and self.expires_on and self.expires_on >= today
+                and (self.use_account_balance or self.balance_cents)):
+            linked = Promotion.objects.filter(account_id=self.account_id, definition_id=self.definition_id,
+                                              expires_on__gte=today).exclude(pk=self.pk)
+            if not self.use_account_balance:
+                linked = linked.filter(use_account_balance=True)
+            if linked.filter(Q(use_account_balance=True) | Q(balance_cents__gt=0)).exists():
+                raise ValidationError({'definition': 'Use separate promotional balances when linking multiple active promotions.'})
+
+    @property
+    def remaining_balance(self):
+        if not self.use_account_balance:
+            return self.balance_cents
+        balance = self.account.balance_cents
+        return max(0, balance) if balance is not None else None
+
+    @property
+    def remaining_balance_as_of(self):
+        return self.account.balance_as_of if self.use_account_balance else self.balance_as_of
+
+    def __str__(self):
+        return self.name or ('0% APR promotion' if self.kind == PromotionKind.ZERO_APR else self.get_kind_display())
+
+
+EVENT_FIELDS = {
+    'due': ('due_on', 'Due'),
+    'preferred': ('preferred_on', 'Preferred payment'),
+    'close': ('closes_on', 'Statement close'),
+    'generate': ('generates_on', 'Statement generation'),
+    'autopay': ('autopay_on', 'Autopay'),
+}
+
+
+class Definition(models.Model):
+    name = models.CharField(max_length=120)
+
+    class Meta:
+        ordering = ['name', 'id']
+
+    def __str__(self):
+        return self.name
+
+
+class Frequency(models.TextChoices):
+    MONTHLY = 'monthly', 'Monthly'
+    WEEKLY = 'weekly', 'Weekly'
+    BIWEEKLY = 'biweekly', 'Every two weeks'
+
+
+class IncomeSchedule(models.Model):
+    ONCE = 'once'
+    name = models.CharField(max_length=120)
+    account = models.ForeignKey(Account, on_delete=models.PROTECT, related_name='income_schedules')
+    frequency = models.CharField(max_length=12, choices=[*Frequency.choices, (ONCE, 'One time')], default=Frequency.WEEKLY)
+    first_on = models.DateField()
+    ends_on = models.DateField(null=True, blank=True)
+    net_cents = models.PositiveBigIntegerField(null=True, blank=True)
+    active = models.BooleanField(default=True)
+    participates_in_savings_transfers = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['name', 'id']
+        constraints = [models.CheckConstraint(condition=Q(ends_on__isnull=True) | Q(ends_on__gte=F('first_on')),
+                                              name='income_ends_after_start')]
+
+    def clean(self):
+        for field in ('first_on', 'ends_on'):
+            value = getattr(self, field)
+            if value and not 1900 <= value.year <= 2200:
+                raise ValidationError({field: 'Enter a date between 1900 and 2200.'})
+        if self.first_on and self.ends_on and self.ends_on < self.first_on:
+            raise ValidationError({'ends_on': 'Choose an end date on or after the first deposit.'})
+
+    def __str__(self):
+        return self.name
+
+
+class IncomeReceipt(models.Model):
+    schedule = models.ForeignKey(IncomeSchedule, on_delete=models.PROTECT, related_name='receipts')
+    account = models.ForeignKey(Account, on_delete=models.PROTECT, related_name='income_receipts')
+    expected_on = models.DateField()
+    received_on = models.DateField()
+    net_cents = models.PositiveBigIntegerField()
+
+    class Meta:
+        ordering = ['-received_on', '-id']
+        constraints = [models.UniqueConstraint(fields=['schedule', 'expected_on'], name='one_receipt_per_expected_deposit')]
+
+    def clean(self):
+        if self.received_on and self.received_on > timezone.localdate():
+            raise ValidationError({'received_on': 'Use a deposit date of today or earlier.'})
+
+
+def percentage_cents(amount_cents, percent):
+    if amount_cents is None:
+        return None
+    return int((amount_cents * percent / 100).quantize(Decimal('1'), rounding=ROUND_HALF_UP))
+
+
+class SavingsTransferRule(models.Model):
+    source = models.ForeignKey(Account, on_delete=models.PROTECT, related_name='savings_transfer_rules')
+    destination = models.ForeignKey(Account, on_delete=models.PROTECT, related_name='incoming_savings_transfer_rules')
+    percent = models.DecimalField(max_digits=5, decimal_places=2,
+                                  validators=[MinValueValidator(Decimal('0.01')), MaxValueValidator(Decimal('100'))])
+    starts_on = models.DateField(default=timezone.localdate)
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['source__name', '-active', 'id']
+        constraints = [
+            models.CheckConstraint(condition=~Q(source=F('destination')), name='savings_transfer_distinct_accounts'),
+            models.CheckConstraint(condition=Q(percent__gte=Decimal('0.01'), percent__lte=100),
+                                   name='savings_transfer_valid_percent'),
+            models.UniqueConstraint(fields=['source'], condition=Q(active=True),
+                                    name='one_active_savings_transfer_per_checking',
+                                    violation_error_message='Pause the existing savings transfer before enabling another on this checking account.'),
+        ]
+
+class DepositSavingsTransfer(models.Model):
+    receipt = models.OneToOneField(IncomeReceipt, on_delete=models.CASCADE, related_name='savings_transfer')
+    destination = models.ForeignKey(Account, on_delete=models.PROTECT, related_name='deposit_savings_transfers')
+    percent = models.DecimalField(max_digits=5, decimal_places=2,
+                                  validators=[MinValueValidator(Decimal('0.01')), MaxValueValidator(Decimal('100'))])
+
+    @property
+    def amount_cents(self):
+        return percentage_cents(self.receipt.net_cents, self.percent)
+
+
+class Rule(models.Model):
+    definition = models.ForeignKey(Definition, on_delete=models.PROTECT, related_name='rules')
+    account = models.ForeignKey(Account, on_delete=models.PROTECT)
+    funding = models.ForeignKey(Account, on_delete=models.PROTECT, related_name='+', null=True, blank=True)
+    effective_month = models.DateField()
+    end_month = models.DateField(null=True, blank=True)
+    frequency = models.CharField(max_length=12, choices=Frequency, default=Frequency.MONTHLY)
+    first_due_on = models.DateField(null=True, blank=True)
+    active = models.BooleanField(default=True)
+    route = models.CharField(max_length=12, choices=Route, default=Route.UNKNOWN)
+    expected_cents = models.PositiveBigIntegerField(null=True, blank=True)
+    dates = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ['-effective_month', '-id']
+        constraints = [
+            models.UniqueConstraint(fields=['definition', 'effective_month'], name='one_rule_revision_per_month'),
+            models.CheckConstraint(
+                condition=Q(frequency=Frequency.MONTHLY, first_due_on__isnull=True)
+                | Q(frequency__in=(Frequency.WEEKLY, Frequency.BIWEEKLY), first_due_on__isnull=False),
+                name='recurrence_has_correct_date_anchor',
+            ),
+        ]
+
+    def clean(self):
+        if self.effective_month and self.effective_month.day != 1:
+            raise ValidationError({'effective_month': 'Use the first day of the billing month.'})
+        if self.end_month and (self.end_month.day != 1 or self.effective_month and self.end_month < self.effective_month):
+            raise ValidationError({'end_month': 'Use the first day of the final billing month.'})
+        if self.frequency != Frequency.MONTHLY:
+            if not self.first_due_on:
+                raise ValidationError({'first_due_on': 'Enter the first due date for this schedule.'})
+            if not 1900 <= self.first_due_on.year <= 2200:
+                raise ValidationError({'first_due_on': 'Enter a date between 1900 and 2200.'})
+            if self.end_month and self.first_due_on.replace(day=1) > self.end_month:
+                raise ValidationError({'first_due_on': 'The first due date must be within the schedule.'})
+        if not isinstance(self.dates, dict):
+            raise ValidationError({'dates': 'Invalid date rules.'})
+        for kind, rule in self.dates.items():
+            if (kind not in EVENT_FIELDS or not isinstance(rule, dict) or set(rule) != {'day', 'offset'}
+                    or type(rule['day']) is not int or not 1 <= rule['day'] <= 31
+                    or type(rule['offset']) is not int or not -2 <= rule['offset'] <= 2):
+                raise ValidationError({'dates': 'Invalid day or month offset.'})
+        if self.funding_id == self.account_id and self.funding_id is not None:
+            raise ValidationError({'funding': 'Choose a different funding account.'})
+        if self.route == Route.CARD and self.funding_id and self.funding.kind != AccountKind.CREDIT:
+            raise ValidationError({'funding': 'Choose a credit card for this funding route.'})
+
+
+class Obligation(models.Model):
+    definition = models.ForeignKey(Definition, on_delete=models.PROTECT, null=True, blank=True)
+    account = models.ForeignKey(Account, on_delete=models.PROTECT)
+    funding = models.ForeignKey(Account, on_delete=models.PROTECT, related_name='+', null=True, blank=True)
+    label = models.CharField(max_length=120)
+    billing_month = models.DateField(db_index=True)
+    occurrence_on = models.DateField(null=True, blank=True)
+    route = models.CharField(max_length=12, choices=Route, default=Route.UNKNOWN)
+    due_on = models.DateField(null=True, blank=True, db_index=True)
+    preferred_on = models.DateField(null=True, blank=True)
+    closes_on = models.DateField(null=True, blank=True)
+    generates_on = models.DateField(null=True, blank=True)
+    autopay_on = models.DateField(null=True, blank=True)
+    expected_cents = models.PositiveBigIntegerField(null=True, blank=True)
+    confirmed_cents = models.PositiveBigIntegerField(null=True, blank=True)
+    minimum_cents = models.PositiveBigIntegerField(null=True, blank=True)
+    interest_target_cents = models.PositiveBigIntegerField(null=True, blank=True)
+    not_applicable = models.BooleanField(default=False)
+    legacy_complete = models.BooleanField(default=False)
+    source_unverified = models.BooleanField(default=False)
+    edited = models.BooleanField(default=False)
+    import_protected = models.BooleanField(default=False)
+    retired = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = [F('due_on').asc(nulls_last=True), 'label', 'id']
+        constraints = [
+            models.UniqueConstraint(fields=['definition', 'billing_month'], condition=Q(occurrence_on__isnull=True),
+                                    name='one_monthly_obligation_per_period'),
+            models.UniqueConstraint(fields=['definition', 'occurrence_on'], condition=Q(occurrence_on__isnull=False),
+                                    name='one_obligation_per_due_occurrence'),
+        ]
+
+    def clean(self):
+        if self.billing_month and self.billing_month.day != 1:
+            raise ValidationError({'billing_month': 'Use the first day of the billing month.'})
+        if self.occurrence_on and (not self.definition_id or self.occurrence_on.replace(day=1) != self.billing_month):
+            raise ValidationError('The scheduled occurrence must belong to its recurring obligation and billing month.')
+        if self.funding_id == self.account_id and self.funding_id is not None:
+            raise ValidationError({'funding': 'Choose a different funding account.'})
+        if self.route == Route.CARD and self.funding_id and self.funding.kind != AccountKind.CREDIT:
+            raise ValidationError({'funding': 'Choose a credit card for this funding route.'})
+        if self.legacy_complete and self.not_applicable:
+            raise ValidationError('A completed obligation cannot also be marked not applicable.')
+
+    def __str__(self):
+        if self.occurrence_on:
+            return f'{self.label} · {self.due_on or self.occurrence_on:%b %d, %Y}'
+        return f'{self.label} · {self.billing_month:%b %Y}'
+
+
+class CardStatement(models.Model):
+    account = models.ForeignKey(Account, on_delete=models.PROTECT, related_name='statements')
+    obligation = models.OneToOneField(Obligation, on_delete=models.PROTECT, related_name='card_statement', null=True, blank=True)
+    closed_on = models.DateField()
+    due_on = models.DateField(null=True, blank=True)
+    source = models.CharField(max_length=180, default='Issuer statement')
+    balance_cents = models.BigIntegerField(null=True, blank=True)
+    minimum_cents = models.PositiveBigIntegerField(null=True, blank=True)
+    interest_saving_cents = models.PositiveBigIntegerField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-closed_on', '-id']
+        constraints = [models.UniqueConstraint(fields=['account', 'closed_on'], name='one_statement_per_account_close')]
+
+    def clean(self):
+        if self.obligation_id and Obligation.objects.filter(pk=self.obligation_id).exclude(account_id=self.account_id).exists():
+            raise ValidationError({'obligation': 'Choose an obligation for this card.'})
+        if self.due_on and self.closed_on and self.due_on < self.closed_on:
+            raise ValidationError({'due_on': 'The payment due date must be on or after the statement closing date.'})
+
+
+class PaymentState(models.TextChoices):
+    SCHEDULED = 'scheduled', 'Scheduled'
+    PROCESSING = 'processing', 'Processing'
+    POSTED = 'posted', 'Posted'
+    CANCELED = 'canceled', 'Canceled'
+    REVERSED = 'reversed', 'Reversed'
+
+
+class Payment(models.Model):
+    token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    funding = models.ForeignKey(Account, on_delete=models.PROTECT, related_name='outgoing_payments', null=True, blank=True)
+    destination = models.ForeignKey(Account, on_delete=models.PROTECT, related_name='incoming_payments')
+    amount_cents = models.PositiveBigIntegerField()
+    state = models.CharField(max_length=12, choices=PaymentState)
+    scheduled_on = models.DateField(null=True, blank=True)
+    initiated_on = models.DateField(null=True, blank=True)
+    posted_on = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True, max_length=2000)
+    recorded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-recorded_at', '-id']
+        constraints = [models.CheckConstraint(condition=Q(amount_cents__gt=0), name='payment_positive_amount')]
+
+    def clean(self):
+        if self.funding_id == self.destination_id and self.funding_id is not None:
+            raise ValidationError({'funding': 'Choose a different funding account.'})
+        if self.state == PaymentState.SCHEDULED and not self.scheduled_on:
+            raise ValidationError({'scheduled_on': 'Enter the scheduled date.'})
+        if self.state == PaymentState.PROCESSING and not self.initiated_on:
+            raise ValidationError({'initiated_on': 'Enter the initiation date.'})
+        if self.state in (PaymentState.POSTED, PaymentState.REVERSED) and not self.posted_on:
+            raise ValidationError({'posted_on': 'Enter the posting date.'})
+        if self.posted_on and self.initiated_on and self.posted_on < self.initiated_on:
+            raise ValidationError({'posted_on': 'A payment cannot post before it was initiated.'})
+        if self.posted_on and self.state not in (PaymentState.POSTED, PaymentState.REVERSED):
+            raise ValidationError({'posted_on': 'Use a posting date only for a posted payment.'})
+        if self.posted_on and self.posted_on > timezone.localdate():
+            raise ValidationError({'posted_on': 'Use a posting date of today or earlier.'})
+
+
+class Allocation(models.Model):
+    payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name='allocations')
+    obligation = models.ForeignKey(Obligation, on_delete=models.PROTECT, related_name='allocations')
+    amount_cents = models.PositiveBigIntegerField()
+    promotion_target_cents = models.PositiveBigIntegerField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(amount_cents__gt=0), name='allocation_positive_amount'),
+            models.UniqueConstraint(fields=['payment', 'obligation'], name='one_allocation_per_obligation_per_payment'),
+        ]
+
+    def clean(self):
+        if self.payment_id and self.obligation_id and self.payment.destination_id != self.obligation.account_id:
+            raise ValidationError('An allocation must use the same destination as the obligation.')
+
+
+class TransactionKind(models.TextChoices):
+    EXPENSE = 'expense', 'Expense'
+    REFUND = 'refund', 'Refund'
+    SUPPORT = 'support', 'Regular support'
+    ASSISTANCE = 'assistance', 'Exceptional assistance'
+    EARNED = 'earned', 'Earned income'
+    OTHER_INCOME = 'other_income', 'Other income'
+    LOAN_RETURN = 'loan_return', 'Incoming loan repayment'
+    TRANSFER = 'transfer', 'Internal transfer'
+    CARD_PAYMENT = 'card_payment', 'Credit card repayment'
+    DEBT_PAYMENT = 'debt_payment', 'Other debt payment'
+
+
+SPENDING_KINDS = (TransactionKind.EXPENSE, TransactionKind.REFUND, TransactionKind.SUPPORT, TransactionKind.ASSISTANCE)
+INFLOW_KINDS = (TransactionKind.REFUND, TransactionKind.EARNED, TransactionKind.OTHER_INCOME, TransactionKind.LOAN_RETURN)
+
+
+class ArchivedTransactionKind(models.Model):
+    kind = models.CharField(max_length=16, choices=TransactionKind, unique=True)
+
+
+class TransactionType(models.Model):
+    name = models.CharField(max_length=80)
+    kind = models.CharField(max_length=16, choices=TransactionKind)
+    parent = models.ForeignKey('self', on_delete=models.PROTECT, null=True, blank=True, related_name='subtypes')
+    under_builtin = models.BooleanField(default=False)
+    archived = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['name', 'id']
+        constraints = [models.UniqueConstraint(Lower('name'), name='unique_transaction_type_name')]
+
+    def clean(self):
+        if self.name.casefold() in {label.casefold() for label in TransactionKind.labels}:
+            raise ValidationError({'name': 'Choose a name different from the built-in transaction types.'})
+        if self.parent_id:
+            parent = TransactionType.objects.filter(pk=self.parent_id).first()
+            if (parent is None or parent.pk == self.pk or parent.parent_id or parent.under_builtin
+                    or parent.kind != self.kind or self.under_builtin):
+                raise ValidationError('Choose a main type with the same accounting behavior.')
+        if (self.parent_id or self.under_builtin) and self.pk and self.subtypes.exists():
+            raise ValidationError('Move this type’s subtypes first.')
+
+    @property
+    def label(self):
+        if self.parent_id:
+            return f'{self.parent.name} › {self.name}'
+        if self.under_builtin:
+            return f'{self.get_kind_display()} › {self.name}'
+        return self.name
+
+    def __str__(self):
+        return self.label
+
+
+class SpendingCategory(models.Model):
+    name = models.CharField(max_length=80)
+
+    class Meta:
+        ordering = ['name', 'id']
+        constraints = [models.UniqueConstraint(Lower('name'), name='unique_spending_category_name')]
+
+    def __str__(self):
+        return self.name
+
+
+class ClassificationRule(models.Model):
+    contains = models.CharField(max_length=120)
+    account = models.ForeignKey(Account, on_delete=models.PROTECT, null=True, blank=True)
+    kind = models.CharField(max_length=16, choices=TransactionKind)
+    custom_type = models.ForeignKey(TransactionType, on_delete=models.PROTECT, null=True, blank=True)
+    category = models.ForeignKey(SpendingCategory, on_delete=models.PROTECT, null=True, blank=True)
+    priority = models.PositiveSmallIntegerField(default=10)
+    reconciliation_days = models.PositiveSmallIntegerField(default=0, validators=[MaxValueValidator(7)])
+    active = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['priority', 'id']
+        constraints = [models.CheckConstraint(condition=Q(category__isnull=True) | Q(kind__in=SPENDING_KINDS),
+                                              name='classification_category_for_spending')]
+
+    def clean(self):
+        if self.category_id and self.kind not in SPENDING_KINDS:
+            raise ValidationError({'category': 'Categories apply to spending and refunds.'})
+        if self.custom_type_id and not TransactionType.objects.filter(pk=self.custom_type_id, kind=self.kind).exists():
+            raise ValidationError({'kind': 'Choose a transaction type with matching accounting behavior.'})
+
+    @property
+    def type_label(self):
+        return self.custom_type.label if self.custom_type_id else self.get_kind_display()
+
+
+class TransactionEntry(models.Model):
+    account = models.ForeignKey(Account, on_delete=models.PROTECT)
+    posted_on = models.DateField(db_index=True)
+    description = models.CharField(max_length=180)
+    kind = models.CharField(max_length=16, choices=TransactionKind)
+    custom_type = models.ForeignKey(TransactionType, on_delete=models.PROTECT, null=True, blank=True)
+    amount_cents = models.PositiveBigIntegerField()
+    category = models.ForeignKey(SpendingCategory, on_delete=models.PROTECT, null=True, blank=True)
+    counterparty = models.ForeignKey(Account, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
+    payment = models.OneToOneField(Payment, on_delete=models.PROTECT, null=True, blank=True, related_name='transaction_entry')
+    receipt = models.OneToOneField(IncomeReceipt, on_delete=models.PROTECT, null=True, blank=True, related_name='transaction_entry')
+
+    class Meta:
+        ordering = ['-posted_on', '-id']
+        constraints = [
+            models.CheckConstraint(condition=Q(amount_cents__gt=0), name='transaction_positive_amount'),
+            models.CheckConstraint(condition=Q(payment__isnull=True) | Q(receipt__isnull=True), name='transaction_one_source'),
+            models.CheckConstraint(condition=Q(category__isnull=True) | Q(kind__in=SPENDING_KINDS),
+                                   name='transaction_category_for_spending'),
+        ]
+
+    def clean(self):
+        if self.posted_on and (self.posted_on > timezone.localdate() or self.posted_on.year < 1900):
+            raise ValidationError({'posted_on': 'Enter a posted date from 1900 through today.'})
+        if self.category_id and self.kind not in SPENDING_KINDS:
+            raise ValidationError({'category': 'Categories apply to spending and refunds.'})
+        if self.counterparty_id and self.counterparty_id == self.account_id:
+            raise ValidationError({'counterparty': 'Choose a different account.'})
+        if self.custom_type_id and not TransactionType.objects.filter(pk=self.custom_type_id, kind=self.kind).exists():
+            raise ValidationError({'kind': 'Choose a transaction type with matching accounting behavior.'})
+
+    @property
+    def type_label(self):
+        return self.custom_type.label if self.custom_type_id else self.get_kind_display()
+
+    @property
+    def reconciliation_current(self):
+        if self.payment_id:
+            payment = self.payment
+            return (payment.state == PaymentState.POSTED
+                    and (payment.funding_id, payment.posted_on, payment.amount_cents)
+                    == (self.account_id, self.posted_on, self.amount_cents))
+        if self.receipt_id:
+            receipt = self.receipt
+            return ((receipt.account_id, receipt.received_on, receipt.net_cents)
+                    == (self.account_id, self.posted_on, self.amount_cents))
+        return True
+
+    @property
+    def signed_cents(self):
+        return self.amount_cents if self.kind in INFLOW_KINDS else -self.amount_cents
+
+
+class MonthlyBudget(models.Model):
+    month = models.DateField()
+    category = models.ForeignKey(SpendingCategory, on_delete=models.PROTECT)
+    limit_cents = models.PositiveBigIntegerField()
+
+    class Meta:
+        ordering = ['month', 'category__name', 'id']
+        constraints = [models.UniqueConstraint(fields=['month', 'category'], name='one_budget_per_category_month',
+                                              violation_error_message='A budget already exists for this category and month.')]
+
+    def clean(self):
+        if self.month and self.month.day != 1:
+            raise ValidationError({'month': 'Choose a calendar month.'})
+
+
+class BalanceSnapshot(models.Model):
+    account = models.ForeignKey(Account, on_delete=models.PROTECT, related_name='balance_history')
+    as_of = models.DateField()
+    balance_cents = models.BigIntegerField()
+
+    class Meta:
+        ordering = ['-as_of', 'account__name', 'id']
+        constraints = [models.UniqueConstraint(fields=['account', 'as_of'], name='one_balance_per_account_date')]
+
+
+class DebtKind(models.TextChoices):
+    REVOLVING = 'revolving', 'Revolving credit'
+    AMORTIZING = 'amortizing', 'Conventional amortizing loan'
+    PRECOMPUTED = 'precomputed', 'Precomputed installment loan'
+
+
+class DebtPlan(models.Model):
+    account = models.OneToOneField(Account, on_delete=models.PROTECT, related_name='debt_plan')
+    kind = models.CharField(max_length=12, choices=DebtKind)
+    apr = models.DecimalField(max_digits=7, decimal_places=4, null=True, blank=True, validators=[MinValueValidator(0)])
+    payment_cents = models.PositiveBigIntegerField(null=True, blank=True)
+    remaining_installments = models.PositiveSmallIntegerField(null=True, blank=True, validators=[MinValueValidator(1)])
+
+    class Meta:
+        ordering = ['account__name', 'id']
+
+    def __str__(self):
+        return str(self.account)
+
+
+class PayoffQuote(models.Model):
+    debt = models.ForeignKey(DebtPlan, on_delete=models.PROTECT, related_name='quotes')
+    issued_on = models.DateField()
+    valid_through = models.DateField()
+    amount_cents = models.PositiveBigIntegerField()
+    source = models.CharField(max_length=150, default='Lender payoff quote')
+
+    class Meta:
+        ordering = ['-issued_on', '-id']
+        constraints = [models.CheckConstraint(condition=Q(valid_through__gte=F('issued_on')), name='payoff_quote_valid_dates')]
+
+    def clean(self):
+        if self.issued_on and self.issued_on > timezone.localdate():
+            raise ValidationError({'issued_on': 'Enter an issue date of today or earlier.'})
+        if self.issued_on and self.valid_through and self.valid_through < self.issued_on:
+            raise ValidationError({'valid_through': 'Use an end date on or after the date issued.'})
+
+
+class ImportBatch(models.Model):
+    digest = models.CharField(max_length=64, unique=True)
+    committed_at = models.DateTimeField(auto_now_add=True)
+
+
+class ImportBinding(models.Model):
+    source_key = models.CharField(max_length=120, unique=True)
+    fingerprint = models.CharField(max_length=64)
+    definition = models.ForeignKey(Definition, on_delete=models.PROTECT)
+    account = models.ForeignKey(Account, on_delete=models.PROTECT)
+    account_reviewed = models.BooleanField(default=False)
+
+
+class ImportEntry(models.Model):
+    batch = models.ForeignKey(ImportBatch, on_delete=models.PROTECT, related_name='entries')
+    key = models.CharField(max_length=180, db_index=True)
+    cell = models.CharField(max_length=120)
+    source_value = models.JSONField(null=True)
+    disposition = models.CharField(max_length=32)
+    obligation = models.ForeignKey(Obligation, on_delete=models.PROTECT, null=True, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['batch', 'key'], name='one_source_entry_per_batch')]
+
+
+class AgentGrant(models.Model):
+    name = models.CharField(max_length=100)
+    token_digest = models.CharField(max_length=64, null=True, blank=True, unique=True, editable=False)
+    oauth_client = models.CharField(max_length=200, blank=True)
+    oauth_subject = models.CharField(max_length=200, blank=True)
+    accounts = models.ManyToManyField(Account, blank=True)
+    datasets = models.JSONField(default=list, blank=True)
+    write_modes = models.JSONField(default=dict, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['name', 'id']
+        constraints = [
+            models.UniqueConstraint(fields=['oauth_client', 'oauth_subject'],
+                                    condition=Q(revoked_at__isnull=True) & ~Q(oauth_client=''),
+                                    name='one_active_oauth_agent'),
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class StatementImport(models.Model):
+    class Origin(models.TextChoices):
+        PDF = 'pdf', 'PDF statement'
+        AGENT = 'agent', 'Agent import'
+        BANK = 'bank', 'Bank connection'
+
+    account = models.ForeignKey(Account, on_delete=models.PROTECT)
+    origin = models.CharField(max_length=12, choices=Origin)
+    source = models.CharField(max_length=180)
+    digest = models.CharField(max_length=64)
+    source_section = models.CharField(max_length=12, blank=True, default='')
+    summary = models.JSONField(default=dict, blank=True)
+    warnings = models.JSONField(default=list, blank=True)
+    statement = models.ForeignKey(CardStatement, on_delete=models.PROTECT, null=True, blank=True)
+    snapshot = models.ForeignKey(BalanceSnapshot, on_delete=models.PROTECT, null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    committed_at = models.DateTimeField(null=True, blank=True)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-id']
+        constraints = [models.UniqueConstraint(fields=['origin', 'digest', 'source_section'],
+                                               name='one_statement_import_per_source_section')]
+
+    def __str__(self):
+        return self.source
+
+    def clean(self):
+        if not re.fullmatch(r'[a-f0-9]{64}', self.digest):
+            raise ValidationError({'digest': 'Use a valid import digest.'})
+        if self.source_section and (self.origin != self.Origin.PDF or self.source_section not in CASH_ACCOUNT_KINDS):
+            raise ValidationError({'source_section': 'Invalid account section for this source.'})
+        dates = {'closed_on', 'due_on'}
+        amounts = {'balance_cents', 'minimum_cents', 'interest_saving_cents'}
+        if not isinstance(self.summary, dict) or not set(self.summary) <= dates | amounts:
+            raise ValidationError({'summary': 'Invalid statement fields.'})
+        for key, field in self.summary.items():
+            if (not isinstance(field, dict) or set(field) != {'value', 'page'}
+                    or type(field['page']) is not int or not 1 <= field['page'] <= 60):
+                raise ValidationError({'summary': 'Invalid statement source page.'})
+            value = field['value']
+            if key in dates:
+                try:
+                    if date.fromisoformat(value).isoformat() != value:
+                        raise ValueError
+                except (ValueError, TypeError):
+                    raise ValidationError({'summary': 'Invalid statement date.'}) from None
+            elif type(value) is not int or abs(value) >= 2**63 or (key != 'balance_cents' and value < 0):
+                raise ValidationError({'summary': 'Invalid statement amount.'})
+        if not isinstance(self.warnings, list) or any(not isinstance(item, str) for item in self.warnings):
+            raise ValidationError({'warnings': 'Invalid import warnings.'})
+
+
+class StatementImportRow(models.Model):
+    class Outcome(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        IMPORTED = 'imported', 'Imported'
+        LINKED = 'linked', 'Linked'
+        SKIPPED = 'skipped', 'Skipped'
+
+    batch = models.ForeignKey(StatementImport, on_delete=models.CASCADE, related_name='rows')
+    number = models.PositiveIntegerField()
+    page = models.PositiveIntegerField(null=True, blank=True)
+    posted_on = models.DateField()
+    description = models.CharField(max_length=180)
+    amount_cents = models.PositiveBigIntegerField()
+    kind = models.CharField(max_length=16, choices=TransactionKind)
+    external_key = models.CharField(max_length=64, blank=True)
+    canonical_key = models.CharField(max_length=64, null=True, blank=True, unique=True)
+    outcome = models.CharField(max_length=12, choices=Outcome, default=Outcome.PENDING)
+    transaction = models.ForeignKey(TransactionEntry, on_delete=models.PROTECT, null=True, blank=True, related_name='imports')
+
+    class Meta:
+        ordering = ['number']
+        constraints = [models.UniqueConstraint(fields=['batch', 'number'], name='one_import_row_number')]
+
+
+class AgentChange(models.Model):
+    class State(models.TextChoices):
+        PENDING = 'pending', 'Awaiting review'
+        APPLIED = 'applied', 'Applied'
+        REJECTED = 'rejected', 'Rejected'
+        CONFLICT = 'conflict', 'Needs a new request'
+
+    grant = models.ForeignKey(AgentGrant, on_delete=models.PROTECT, related_name='changes')
+    request_id = models.CharField(max_length=80)
+    operation = models.CharField(max_length=32)
+    mode = models.CharField(max_length=12)
+    arguments = models.JSONField()
+    state = models.CharField(max_length=12, choices=State, default=State.PENDING)
+    before = models.JSONField(null=True, blank=True)
+    after = models.JSONField(null=True, blank=True)
+    message = models.CharField(max_length=220, blank=True)
+    submitted_at = models.DateTimeField(auto_now_add=True)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    reviewer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+
+    class Meta:
+        ordering = ['-id']
+        constraints = [models.UniqueConstraint(fields=['grant', 'request_id'], name='one_agent_change_per_request')]
+
+
+class ReminderPreferences(models.Model):
+    class DigestStatus(models.TextChoices):
+        STARTED = 'started', 'Delivery unconfirmed'
+        SENT = 'sent', 'Sent'
+        FAILED = 'failed', 'Delivery failed'
+
+    LEAD_MAX = 30
+    lead_days = models.PositiveSmallIntegerField(default=7, validators=[MaxValueValidator(LEAD_MAX)])
+    include_overdue = models.BooleanField(default=True)
+    ntfy_enabled = models.BooleanField(default=False)
+    digest_time = models.TimeField(default=time(9))
+    last_digest_on = models.DateField(null=True, blank=True)
+    last_digest_status = models.CharField(max_length=8, choices=DigestStatus, blank=True)
+
+    @classmethod
+    def current(cls):
+        return cls.objects.filter(pk=1).first() or cls(pk=1)
+
+
+class BankAccountMapping(models.Model):
+    fingerprint = models.CharField(max_length=64, unique=True)
+    account = models.ForeignKey(Account, on_delete=models.PROTECT)

@@ -1,0 +1,9 @@
+<dialog class="panel data-card type-dialog" data-type-dialog aria-labelledby="type-dialog-title">
+  <form method="post" action="{% url 'transaction_type_new' %}" class="form-stack">
+    {% csrf_token %}
+    <h2 id="type-dialog-title">Add type or subtype</h2>
+    <p data-type-errors role="alert" hidden></p>
+    {{ type_form.as_div }}
+    <div class="actions"><button class="button primary" type="submit">Save type</button><button class="button secondary" type="button" data-type-cancel>Cancel</button></div>
+  </form>
+</dialog>

@@ -1,0 +1,43 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}Debt plan · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div><a class="back" href="{% url 'debts' %}">‹ Debt plans</a><h1>{{ plan.account }}</h1><p>{{ plan.get_kind_display }}</p></div>
+  <div class="actions"><a class="button secondary" href="{% url 'debt_edit' plan.pk %}">Edit plan</a><a class="button primary" href="{% url 'quote_new' plan.pk %}">Record payoff quote</a></div>
+</header>
+<div class="cash-flow-panels">
+  <section class="panel">
+    <div class="panel-head"><h2>{% if plan.kind == 'precomputed' %}Remaining scheduled payments{% else %}Payoff simulation{% endif %}</h2></div>
+    <div class="data-card">
+      <dl class="account-stats">
+        <div><dt>Recorded balance</dt><dd>{{ plan.account.balance_cents|money }}</dd>{% if plan.account.balance_as_of %}<small>As of {{ plan.account.balance_as_of|date:'M j, Y' }}</small>{% endif %}</div>
+        {% if active_quote %}<div><dt>Current lender payoff quote</dt><dd>{{ active_quote.amount_cents|money }}</dd><small>Valid through {{ active_quote.valid_through|date:'M j, Y' }}</small></div>{% endif %}
+      </dl>
+      {% if plan.kind != 'precomputed' %}
+        <form method="get" class="actions">{{ scenario.payment.as_field_group }}<button class="button secondary" type="submit">Calculate</button></form>
+        <p class="quiet">Uses the recorded balance, fixed monthly payment, and APR divided by 12. Assumes no new charges, fees, or rate changes.</p>
+      {% endif %}
+      {% if result.status == 'ready' %}<p class="notice"><strong>{{ result.months }} monthly payment{{ result.months|pluralize }}</strong> · {{ result.interest|money }} estimated interest · {{ result.total|money }} estimated total.</p>
+      {% elif result.status == 'scheduled' %}<p class="notice"><strong>{{ result.total|money }}</strong> across {{ result.count }} remaining scheduled payment{{ result.count|pluralize }}. Use a current lender quote for early payoff.</p>
+      {% elif result.status == 'needs_terms' %}<p>Enter the scheduled payment and remaining installments. Use a current lender quote for early payoff.</p>
+      {% elif result.status == 'needs_balance' %}<p>Enter a dated balance in Accounts to project payoff.</p>
+      {% elif result.status == 'needs_inputs' %}<p>Enter a monthly payment and save an APR on the plan or account.</p>
+      {% elif result.status == 'insufficient' %}<p class="notice">The monthly payment does not exceed estimated monthly interest of {{ result.interest|money }}.</p>
+      {% elif result.status == 'long' %}<p class="notice">Payoff extends beyond the 600-month simulation window.</p>
+      {% elif result.status == 'paid' %}<p>The recorded balance is zero or in credit.</p>{% endif %}
+    </div>
+    {% if result.rows %}
+    <div class="table-scroll">
+      <table><thead><tr><th scope="col">Payment</th><th scope="col">Amount</th><th scope="col">Interest</th><th scope="col">Balance after</th></tr></thead>
+      <tbody>{% for number, paid, interest, balance in result.rows %}<tr><th scope="row">{{ number }}</th><td>{{ paid|money }}</td><td>{{ interest|money }}</td><td>{{ balance|money }}</td></tr>{% endfor %}</tbody></table>
+    </div>
+    {% endif %}
+  </section>
+  <section class="panel"><div class="panel-head"><h2>Lender payoff quotes</h2></div>
+    <ul class="event-list">{% for quote in quotes %}
+      <li><div class="event-name"><a href="{% url 'quote_edit' plan.pk quote.pk %}">{{ quote.source }}</a><small>{{ quote.issued_on|date:'M j, Y' }} – {{ quote.valid_through|date:'M j, Y' }}</small></div>
+        <span class="event-value">{{ quote.amount_cents|money }}</span>{% if quote.pk == active_quote.pk %}<span class="status green">Current</span>{% elif quote.valid_through < today %}<span class="status neutral">Expired</span>{% endif %}</li>
+    {% empty %}<li class="empty">No lender payoff quotes recorded.</li>{% endfor %}</ul>
+  </section>
+</div>
+{% endblock %}

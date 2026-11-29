@@ -1,0 +1,20 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}Debt plans · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div><h1>Debt plans</h1><p>Explore payoff scenarios and track dated lender quotes.</p></div>
+  <a class="button primary" href="{% url 'debt_new' %}">Add debt plan</a>
+</header>
+<div class="card-grid">
+  {% for plan in plans %}
+  <article class="panel data-card">
+    <div class="card-title"><h2><a href="{% url 'debt_detail' plan.pk %}">{{ plan.account }}</a></h2></div>
+    <p>{{ plan.get_kind_display }}</p>
+    <dl class="account-stats">
+      <div><dt>Recorded balance</dt><dd>{{ plan.account.balance_cents|money }}</dd>{% if plan.account.balance_as_of %}<small>As of {{ plan.account.balance_as_of|date:'M j, Y' }}</small>{% endif %}</div>
+      <div><dt>Monthly payment</dt><dd>{{ plan.payment_cents|money }}</dd></div>
+    </dl>
+  </article>
+  {% empty %}<p class="empty standalone">Add a debt plan for a credit card, loan, or buy now, pay later account.</p>{% endfor %}
+</div>
+{% endblock %}

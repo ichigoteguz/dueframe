@@ -1,0 +1,24 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}{{ title }} · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head"><div><a class="back" href="{% if back_href %}{{ back_href }}{% elif setup_step %}{% url 'setup_step' setup_step %}{% elif item %}{% url back %}?month={{ item.billing_month|date:'Y-m' }}{% else %}{% url back %}{% endif %}">‹ {% if setup_step %}Setup guide{% else %}Back{% endif %}</a><h1>{{ title }}</h1>{% if instruction %}<p>{{ instruction }}</p>{% endif %}</div>{% if account_for_payoff %}<a class="button secondary" href="{% url 'promotions' account_for_payoff.pk %}">0% APR payoff</a>{% endif %}</header>
+{% if source_review %}<section class="panel source-notes"><div class="panel-head"><h2>Workbook suggestions</h2></div><ul>{% for row in source_review %}<li>Day {{ row.day }} · {{ row.source_value }} <code>({{ row.cell }})</code></li>{% endfor %}</ul></section>{% endif %}
+{% if item.source_unverified %}<p class="notice">This amount came from the workbook. Confirm it with your records before treating it as outstanding.</p>{% endif %}
+{% if item.legacy_complete %}<p class="notice">The workbook recorded this obligation as paid. The amount and posting date were left blank.</p>{% endif %}
+{% if payment_position.uses_interest_target and payment_position.remaining is not None %}<p class="notice"><strong>{{ payment_position.remaining|money }}</strong> left to pay toward the {{ payment_position.target|money }} interest-avoidance target.</p>{% endif %}
+{% if linked_statement %}<p class="quiet"><a href="{% url 'statement_edit' linked_statement.account_id linked_statement.pk %}">Statement closed {{ linked_statement.closed_on|date:'M j, Y' }}</a>{% if linked_statement.minimum_cents is not None %} · Minimum payment {{ linked_statement.minimum_cents|money }}{% endif %}</p>{% endif %}
+<form method="post" class="panel edit-form">
+  {% csrf_token %}{{ form.non_field_errors }}
+  <div class="form-grid">
+    {% for field in form.general_fields|default:form %}<div class="field">{{ field.as_field_group }}</div>{% endfor %}
+    {% for day, offset in form.date_pairs %}
+      <div class="recurrence-date-row">
+        <div class="field">{{ day.as_field_group }}</div>
+        <div class="field">{{ offset.as_field_group }}</div>
+      </div>
+    {% endfor %}
+  </div>
+  <div class="actions"><button class="button primary" type="submit">{{ save_label|default:'Save' }}</button><a class="button secondary" href="{% if back_href %}{{ back_href }}{% elif setup_step %}{% url 'setup_step' setup_step %}{% elif item %}{% url back %}?month={{ item.billing_month|date:'Y-m' }}{% else %}{% url back %}{% endif %}">Cancel</a></div>
+</form>
+{% if type_form %}{% include 'ledger/transaction_type_dialog.html' %}{% endif %}
+{% endblock %}

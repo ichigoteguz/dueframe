@@ -1,0 +1,33 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}Calendar · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head"><div><p class="kicker">Payment planning</p><h1>Calendar</h1></div><a class="button secondary" href="?{% if weekly %}view=week&amp;on={{ today|date:'Y-m-d' }}{% else %}month={{ today|date:'Y-m' }}{% endif %}{{ filter_params }}">Today</a></header>
+<section class="panel calendar-panel">
+  <div class="panel-head period">
+    <div class="period-nav">
+      <a class="button secondary square" aria-label="Previous period" href="?{% if weekly %}view=week&amp;on={{ previous|date:'Y-m-d' }}{% else %}month={{ previous|date:'Y-m' }}{% endif %}{{ filter_params }}">‹</a>
+      <h2>{% if weekly %}{{ start|date:'M j' }} – {{ finish|date:'M j, Y' }}{% else %}{{ current|date:'F Y' }}{% endif %}</h2>
+      <a class="button secondary square" aria-label="Next period" href="?{% if weekly %}view=week&amp;on={{ following|date:'Y-m-d' }}{% else %}month={{ following|date:'Y-m' }}{% endif %}{{ filter_params }}">›</a>
+    </div>
+    <div class="segmented" aria-label="Calendar view"><a href="?month={{ current|date:'Y-m' }}{{ filter_params }}" {% if not weekly %}aria-current="true"{% endif %}>Month</a><a href="?view=week&amp;on={{ selected|date:'Y-m-d' }}{{ filter_params }}" {% if weekly %}aria-current="true"{% endif %}>Week</a></div>
+  </div>
+  <form method="get" class="filters event-filters">
+    <input type="hidden" name="filter" value="1">
+    {% if weekly %}<input type="hidden" name="view" value="week"><input type="hidden" name="on" value="{{ selected|date:'Y-m-d' }}">{% else %}<input type="hidden" name="month" value="{{ current|date:'Y-m' }}">{% endif %}
+    {% for key, label, enabled in event_types %}<label class="check-label"><input type="checkbox" name="event" value="{{ key }}" {% if enabled %}checked{% endif %}><span class="event-dot {{ key }}"></span>{{ label }}</label>{% endfor %}
+    <button class="button secondary compact" type="submit">Apply</button>
+  </form>
+  <div class="calendar-grid {% if weekly %}weekly{% endif %}">
+    <div class="day-heading">Mon</div><div class="day-heading">Tue</div><div class="day-heading">Wed</div><div class="day-heading">Thu</div><div class="day-heading">Fri</div><div class="day-heading">Sat</div><div class="day-heading">Sun</div>
+    {% for day in days %}
+    <div class="calendar-day {% if day.date.month != current.month and not weekly %}other-month{% endif %} {% if day.date == today %}today{% endif %}">
+      <time datetime="{{ day.date|date:'Y-m-d' }}" {% if day.date == today %}aria-current="date"{% endif %}>{{ day.date|date:'j' }}</time>
+      {% for event in day.events %}<a class="calendar-event {{ event.kind }}" href="{% url 'obligation_edit' event.item.pk %}" aria-label="{{ event.type }}, {{ event.item.label }} on {{ day.date|date:'F j' }}{% if event.remaining is not None %}, {{ event.remaining|money }} remaining{% endif %}" title="{{ event.type }} · {{ event.item.label }}"><strong>{{ event.type }}{% if event.remaining is not None %} · {{ event.remaining|money }}{% endif %}</strong><span>{{ event.item.label }}</span></a>{% endfor %}
+    </div>{% endfor %}
+  </div>
+</section>
+<section class="panel mobile-agenda"><div class="panel-head"><h2>Events this {% if weekly %}week{% else %}month{% endif %}</h2></div><ul class="event-list">
+  {% for day in days %}{% if weekly or day.date.month == current.month %}{% for event in day.events %}<li><div class="date-chip"><span>{{ day.date|date:'M' }}</span><strong>{{ day.date|date:'j' }}</strong></div><div class="event-name"><a href="{% url 'obligation_edit' event.item.pk %}">{{ event.item.label }}</a><small>{{ event.type }}</small></div>{% if event.remaining is not None %}<span class="event-value">{{ event.remaining|money }}</span>{% endif %}</li>{% endfor %}{% endif %}{% endfor %}
+  <li class="empty agenda-empty">No calendar events in this range.</li>
+</ul></section>
+{% endblock %}

@@ -1,0 +1,34 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}Statements · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div><a class="back" href="{% url 'accounts' %}">‹ Accounts</a><h1>Statements</h1><p>{{ account }}</p></div>
+  <div class="actions"><a class="button secondary" href="{% url 'promotions' account.pk %}">0% APR payoff</a><a class="button primary" href="{% url 'statement_new' account.pk %}">Add statement</a></div>
+</header>
+<div class="card-grid">
+  {% for statement in page %}
+  <article class="panel data-card">
+    <div class="card-title">
+      <h2>Closed {{ statement.closed_on|date:'M j, Y' }}</h2>
+      <a href="{% url 'statement_edit' account.pk statement.pk %}" aria-label="Edit statement closed {{ statement.closed_on|date:'M j, Y' }}">Edit</a>
+    </div>
+    <p class="quiet">{{ statement.source }}{% if statement.due_on %} · Due {{ statement.due_on|date:'M j, Y' }}{% endif %}</p>
+    <dl class="account-stats">
+      <div><dt>Statement balance</dt><dd>{{ statement.balance_cents|money }}</dd></div>
+      <div><dt>Minimum payment</dt><dd>{{ statement.minimum_cents|money }}</dd></div>
+      <div><dt>Issuer Interest Saving Balance</dt><dd>{{ statement.interest_saving_cents|money }}</dd></div>
+    </dl>
+    {% if statement.obligation %}<p><a href="{% url 'obligation_edit' statement.obligation_id %}">{{ statement.obligation }}</a></p>{% endif %}
+  </article>
+  {% empty %}
+  <p class="empty standalone">No statements recorded for this card.</p>
+  {% endfor %}
+</div>
+{% if page.paginator.num_pages > 1 %}
+<nav class="actions pagination" aria-label="Statement pages">
+  {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">‹ Previous</a>{% endif %}
+  <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+  {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Next ›</a>{% endif %}
+</nav>
+{% endif %}
+{% endblock %}

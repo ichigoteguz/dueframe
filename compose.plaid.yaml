@@ -1,0 +1,13 @@
+# Optional live-bank pilot. Use only with a Plaid account on the free Trial plan.
+services:
+  web:
+    environment:
+      DUEFRAME_PLAID_MODE: trial
+      DUEFRAME_PLAID_CLIENT_ID: ${DUEFRAME_PLAID_CLIENT_ID:?Set the Plaid Trial client ID}
+      DUEFRAME_PLAID_SECRET_FILE: /run/secrets/plaid_trial
+    secrets:
+      - plaid_trial
+
+secrets:
+  plaid_trial:
+    file: ${DUEFRAME_PLAID_SECRET_HOST_FILE:?Set the private Plaid Trial secret file path}

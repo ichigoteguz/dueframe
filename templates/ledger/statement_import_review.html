@@ -1,0 +1,56 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}Review statement import · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div><a class="back" href="{% url 'statement_imports' %}">‹ Statement imports</a><h1>{% if batch.origin == 'bank' %}{% if batch.committed_at %}Reviewed bank import{% else %}Review bank import{% endif %}{% elif batch.committed_at %}Reviewed statement{% else %}Review statement import{% endif %}</h1><p>{{ batch.account }} · {{ batch.source }}</p></div>
+  <div class="actions">{% if has_pdf %}<a class="button secondary" href="{% url 'statement_import_download' batch.pk %}">Download original PDF</a>{% endif %}<a class="button secondary" href="{% url 'statement_import_delete' batch.pk %}">Delete statement import</a></div>
+</header>
+{% for error in errors %}<p class="notice" role="alert">{{ error }}</p>{% endfor %}
+{% for warning in batch.warnings %}<p class="notice">{{ warning }}</p>{% endfor %}
+{% if not batch.committed_at %}<form method="post" class="cash-flow-panels">{% csrf_token %}{% else %}<div class="cash-flow-panels">{% endif %}
+{% if has_summary %}
+<section class="panel">
+  <div class="panel-head"><h2>Statement fields</h2></div>
+  <div class="data-card">
+    <dl class="account-stats">{% for label, value, money_value in summary %}<div><dt>{{ label }}</dt><dd>{% if not value %}—{% elif money_value %}{{ value.value|money }}{% else %}{{ value.value }}{% endif %}</dd>{% if value.page %}<small>Page {{ value.page }}</small>{% endif %}</div>{% endfor %}</dl>
+    {% if batch.committed_at %}
+      {% if batch.statement or batch.snapshot %}<p>Linked to a saved {{ summary_kind }}.</p>{% endif %}
+    {% elif save_summary %}
+      {% if existing %}<p class="notice">A {{ summary_kind }} already exists for this date. Compare the source with the saved record before linking.</p>{% endif %}
+      <label class="check-label"><input type="checkbox" name="include_summary" value="yes" {% if not existing %}checked{% endif %}>{% if existing %}Link the existing {{ summary_kind }}{% else %}Save this {{ summary_kind }}{% endif %}</label>
+    {% else %}<p>A closing date and statement values are required to save a {{ summary_kind }}.</p>{% endif %}
+  </div>
+</section>
+{% endif %}
+<section class="panel">
+  <div class="panel-head"><h2>Posted transactions</h2></div>
+  <div class="table-scroll">
+    <table class="tracker">
+      <thead><tr><th scope="col">Description</th><th scope="col">Posted</th><th scope="col">Amount</th><th scope="col">Type</th><th scope="col">Action</th></tr></thead>
+      <tbody>{% for row, matches, exact, action, selected_kind in items %}
+        <tr><th scope="row">{{ row.description }}{% if row.page %}<small>Page {{ row.page }}</small>{% endif %}</th>
+          <td data-label="Posted">{{ row.posted_on|date:'M j, Y' }}</td><td data-label="Amount">{{ row.amount_cents|money }}</td>
+          <td data-label="Type">{% if batch.committed_at %}{% if row.transaction %}{{ row.transaction.type_label }}{% else %}{{ row.get_kind_display }}{% endif %}{% else %}<select data-transaction-type name="kind-{{ row.pk }}" aria-label="Type for row {{ row.number }}"><option value="">Choose a type</option>{% for item in kinds %}<option value="{{ item.value }}" {% if selected_kind == item.value %}selected{% endif %}>{{ item.label }}</option>{% endfor %}</select>{% endif %}</td>
+          <td data-label="Action">
+            {% if batch.committed_at %}{{ row.get_outcome_display }}{% if row.transaction %} · <a href="{% url 'transaction_edit' row.transaction_id %}">Open transaction</a>{% endif %}
+            {% else %}
+              {% if exact %}<span class="status amber">Source ID already recorded</span>{% if batch.origin == 'bank' and exact.amount_cents != row.amount_cents or batch.origin == 'bank' and exact.posted_on != row.posted_on %}<small>Compare the changed date or amount with the saved transaction.</small>{% endif %}{% elif matches %}<span class="status amber">Possible overlap</span>{% endif %}
+              <select name="action-{{ row.pk }}" required aria-label="Action for row {{ row.number }}">
+                {% if matches %}<option value="">Choose an action</option>{% endif %}
+                {% if not exact %}{% if matches %}<option value="distinct" {% if action == 'distinct' %}selected{% endif %}>Import as distinct</option>{% else %}<option value="add" {% if action == 'add' %}selected{% endif %}>Import transaction</option>{% endif %}{% endif %}
+                {% for entry in matches %}{% with target=entry.pk|stringformat:'s' %}<option value="link:{{ entry.pk }}" {% if action == 'link:'|add:target %}selected{% endif %}>Link {{ entry.description }} · {{ entry.posted_on|date:'M j' }} · {{ entry.account }}</option>{% endwith %}{% endfor %}
+                <option value="skip" {% if action == 'skip' %}selected{% endif %}>Skip row</option>
+              </select>
+            {% endif %}
+          </td>
+        </tr>
+      {% empty %}<tr><td class="empty" colspan="5">No transactions in this statement preview.</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+</section>
+{% if not batch.committed_at %}
+<div class="actions"><label class="check-label"><input type="checkbox" name="reviewed" value="yes" required>I reviewed this import</label><button class="button primary" type="submit">Save reviewed import</button></div>
+</form>
+{% else %}</div>{% endif %}
+{% if type_form %}{% include 'ledger/transaction_type_dialog.html' %}{% endif %}
+{% endblock %}

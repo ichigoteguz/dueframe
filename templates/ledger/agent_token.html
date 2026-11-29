@@ -1,0 +1,12 @@
+{% extends 'ledger/base.html' %}
+{% block title %}Agent token · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head"><div><a class="back" href="{% url 'agents' %}">‹ Agent access</a><h1>{{ grant }} is authorized</h1></div></header>
+<section class="panel data-card">
+  <p>Save this token in your agent’s secret storage. It is shown once.</p>
+  <div class="form-stack">
+    <label>MCP endpoint <input type="text" value="{{ endpoint }}" readonly></label>
+    <label>Bearer token <input type="text" value="{{ token }}" readonly spellcheck="false" autocomplete="off"></label>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,50 @@
+# Optional home-network notification relay. Load alongside compose.yaml.
+services:
+  reminders:
+    environment:
+      DUEFRAME_NTFY_TOKEN_FILE: /run/secrets/ntfy_publisher_token
+      SSL_CERT_FILE: /run/secrets/ntfy_root
+    secrets:
+      - ntfy_publisher_token
+      - ntfy_root
+    depends_on:
+      ntfy-gateway:
+        condition: service_started
+
+  ntfy:
+    image: binwiederhier/ntfy:v2.38.3
+    command: [serve]
+    restart: unless-stopped
+    environment:
+      NTFY_BASE_URL: https://${DUEFRAME_NTFY_LAN_IP:?Set the notification relay LAN address}:8443
+    volumes:
+      - ./deploy/ntfy.server.yml:/etc/ntfy/server.yml:ro
+      - ntfy_data:/var/lib/ntfy
+    networks: [ntfy_private]
+
+  ntfy-gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    depends_on: [ntfy]
+    environment:
+      DUEFRAME_NTFY_LAN_IP: ${DUEFRAME_NTFY_LAN_IP:?Set the notification relay LAN address}
+    ports:
+      - '${DUEFRAME_NTFY_LAN_IP}:8443:8443'
+    volumes:
+      - ./deploy/Caddyfile.ntfy:/etc/caddy/Caddyfile:ro
+      - ntfy_tls:/data
+    networks: [default, ntfy_private]
+
+networks:
+  ntfy_private:
+    internal: true
+
+volumes:
+  ntfy_data:
+  ntfy_tls:
+
+secrets:
+  ntfy_publisher_token:
+    file: ${DUEFRAME_NTFY_TOKEN_HOST_FILE:?Set the private notification publisher token file path}
+  ntfy_root:
+    file: ${DUEFRAME_NTFY_CA_HOST_FILE:?Set the notification relay public CA certificate file path}

@@ -1,0 +1,5 @@
+<nav class="period-nav" aria-label="Choose month">
+  <a class="button secondary square" href="?month={{ previous|date:'Y-m' }}{{ month_query|default:'' }}" aria-label="Previous month">‹</a>
+  <h2>{{ current|date:'F Y' }}</h2>
+  <a class="button secondary square" href="?month={{ next_month|date:'Y-m' }}{{ month_query|default:'' }}" aria-label="Next month">›</a>
+</nav>

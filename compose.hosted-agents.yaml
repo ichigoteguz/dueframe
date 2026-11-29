@@ -1,0 +1,20 @@
+services:
+  web:
+    environment:
+      DUEFRAME_AGENT_PUBLIC_ORIGIN: https://${DUEFRAME_AGENT_HOST:?Set the hosted agent hostname}
+      DUEFRAME_AGENT_OAUTH_ISSUER: ${DUEFRAME_AGENT_OAUTH_ISSUER:?Set the OAuth issuer URL}
+      DUEFRAME_AGENT_OAUTH_INTROSPECTION: ${DUEFRAME_AGENT_OAUTH_INTROSPECTION:?Set the OAuth introspection URL}
+      DUEFRAME_AGENT_OAUTH_CLIENT: ${DUEFRAME_AGENT_OAUTH_CLIENT:?Set the introspection client ID}
+      DUEFRAME_AGENT_OAUTH_SECRET_FILE: /run/secrets/dueframe_agent_oauth
+    secrets:
+      - dueframe_agent_oauth
+  caddy:
+    environment:
+      DUEFRAME_AGENT_HOST: ${DUEFRAME_AGENT_HOST:?Set the hosted agent hostname}
+    command: [caddy, run, --config, /etc/caddy/Caddyfile.hosted, --adapter, caddyfile]
+    volumes:
+      - ./deploy/Caddyfile.hosted:/etc/caddy/Caddyfile.hosted:ro
+
+secrets:
+  dueframe_agent_oauth:
+    file: ${DUEFRAME_AGENT_OAUTH_SECRET_FILE:?Set the private introspection secret file path}

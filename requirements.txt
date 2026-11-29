@@ -1,0 +1,9 @@
+Django==5.2.19
+asgiref==3.13.0
+sqlparse==0.6.1
+openpyxl==3.1.5
+et-xmlfile==2.0.0
+defusedxml==0.7.1
+tzdata==2026.6
+pypdf==7.2.0
+gunicorn==23.0.0; sys_platform != 'win32'

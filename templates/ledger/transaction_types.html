@@ -1,0 +1,15 @@
+{% extends 'ledger/base.html' %}
+{% block title %}Transaction types · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head"><div><a class="back" href="{% url 'transactions' %}">‹ Transactions</a><h1>Transaction types</h1><p>Add main types or group subtypes under a parent. Removed types are hidden when entering new records.</p></div><a class="button primary" href="{% url 'transaction_type_new' %}">Add type or subtype</a></header>
+<section class="panel"><ul class="event-list">
+  {% for item in choices %}
+  <li><div class="event-name"><strong>{{ item.label }}</strong>{% if item.removed %} <span class="status neutral">Removed</span>{% endif %}</div>
+    {% if item.custom_id %}<a href="{% url 'transaction_type_edit' item.custom_id %}">Edit</a>{% endif %}
+    <form method="post" action="{% url 'transaction_type_visibility' %}">{% csrf_token %}<input type="hidden" name="type" value="{{ item.value }}">
+      {% if item.removed %}<button class="button secondary compact" name="action" value="restore" type="submit">Restore</button>{% else %}<button class="button secondary compact" name="action" value="remove" type="submit">Remove</button>{% endif %}
+    </form>
+  </li>
+  {% endfor %}
+</ul></section>
+{% endblock %}

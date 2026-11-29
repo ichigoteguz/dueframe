@@ -1,0 +1,52 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}Income · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div><h1>Income</h1><p>Schedule expected deposits and record what reaches each account.</p></div>
+  <div class="actions"><a class="button secondary" href="{% url 'forecast' %}">Cash-flow forecast</a><a class="button primary" href="{% url 'income_new' %}">Add income source</a></div>
+</header>
+<div class="card-grid income-schedules">
+{% for schedule in schedules %}
+  <article class="panel data-card">
+    <div class="card-title"><h2>{{ schedule }}</h2><a href="{% url 'income_edit' schedule.pk %}" aria-label="Edit {{ schedule }}">Edit</a></div>
+    <p>{{ schedule.account }} · {{ schedule.get_frequency_display }}</p>
+    {% if schedule.participates_in_savings_transfers %}<p class="quiet">Included in automatic savings transfers</p>{% endif %}
+    <dl class="account-stats">
+      <div><dt>Expected net deposit</dt><dd>{{ schedule.net_cents|money }}</dd></div>
+      <div><dt>First deposit</dt><dd>{{ schedule.first_on|date:'M j, Y' }}</dd>{% if schedule.ends_on %}<small>Through {{ schedule.ends_on|date:'M j, Y' }}</small>{% endif %}</div>
+    </dl>
+    {% if not schedule.active %}<span class="status neutral">Paused</span>{% elif not schedule.account.active %}<span class="status amber">Deposit account inactive</span>{% endif %}
+  </article>
+{% empty %}
+  <p class="empty standalone">Add an income source to project your next paycheck or another deposit.</p>
+{% endfor %}
+</div>
+<section class="panel income-schedules" id="savings-transfers">
+  <div class="panel-head"><h2>Savings transfers</h2><a class="button secondary compact" href="{% url 'savings_transfer_new' %}">Add savings transfer</a></div>
+  <ul class="event-list">
+  {% for transfer in transfers %}
+    <li><div class="event-name"><strong>{{ transfer.source }} → {{ transfer.destination }}</strong><small>{{ transfer.percent|floatformat:'-2' }}% of each eligible deposit · From {{ transfer.starts_on|date:'M j, Y' }}</small></div>
+      {% if not transfer.active %}<span class="status neutral">Paused</span>{% elif not transfer.source.active or not transfer.destination.active or transfer.source.kind != 'checking' or transfer.destination.kind != 'savings' %}<span class="status amber">Check accounts</span>{% endif %}
+      <a href="{% url 'savings_transfer_edit' transfer.pk %}">Edit</a></li>
+  {% empty %}<li class="empty">Forecast a percentage of checking deposits moving to savings.</li>{% endfor %}
+  </ul>
+</section>
+<div class="dashboard-grid">
+  <section class="panel">
+    <div class="panel-head"><h2>Expected deposits</h2></div>
+    <ul class="event-list">
+      {% for schedule, on in upcoming %}
+      <li><div class="event-name"><strong>{{ schedule }}</strong><small>{{ on|date:'M j, Y' }} · {{ schedule.account }}{% if on < today %} · Past expected date{% endif %}</small></div><span class="event-value">{{ schedule.net_cents|money }}</span><a class="button secondary compact" href="{% url 'income_receive' schedule.pk on|date:'Y-m-d' %}">Record deposit</a></li>
+      {% empty %}<li class="empty">No unrecorded deposits within 30 days of today.</li>{% endfor %}
+    </ul>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Recent deposits received</h2></div>
+    <ul class="event-list">
+      {% for receipt in receipts %}
+      <li><div class="event-name"><strong>{{ receipt.schedule }}</strong><small>{{ receipt.received_on|date:'M j, Y' }} · {{ receipt.account }}</small>{% if receipt.savings_transfer %}<small>{{ receipt.savings_transfer.amount_cents|money }} to {{ receipt.savings_transfer.destination }}</small>{% endif %}</div><span class="event-value">{{ receipt.net_cents|money }}</span><a href="{% url 'income_receive' receipt.schedule_id receipt.expected_on|date:'Y-m-d' %}">Edit deposit</a></li>
+      {% empty %}<li class="empty">No deposits recorded yet.</li>{% endfor %}
+    </ul>
+  </section>
+</div>
+{% endblock %}

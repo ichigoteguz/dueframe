@@ -1,0 +1,14 @@
+{% extends 'ledger/base.html' %}{% load static %}
+{% block title %}Sign in · Dueframe{% endblock %}
+{% block content %}
+<section class="login panel">
+  <a class="brand" href="{% url 'login' %}"><img src="{% static 'ledger/icon-192.png' %}" alt="" width="42" height="42">Dueframe</a>
+  <h1>Sign in</h1>
+  <form method="post" class="form-stack">
+    {% csrf_token %}{{ form.as_div }}
+    {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+    <button class="button primary" type="submit">Sign in</button>
+  </form>
+  {% include 'ledger/theme_choice.html' %}
+</section>
+{% endblock %}

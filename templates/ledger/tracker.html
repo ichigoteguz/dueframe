@@ -1,0 +1,40 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}Monthly tracker · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head"><div><p class="kicker">Payment planning</p><h1>Monthly tracker</h1></div><a class="button primary" href="{% url 'obligation_new' %}?month={{ current|date:'Y-m' }}">Add one-time obligation</a></header>
+<section class="panel tracker-panel">
+  <div class="panel-head period"><div class="period-nav"><a class="button secondary square" aria-label="Previous month" href="?month={{ previous|date:'Y-m' }}&amp;route={{ chosen_route|urlencode }}&amp;status={{ chosen_status|urlencode }}&amp;sort={{ chosen_sort|urlencode }}">‹</a><h2>{{ current|date:'F Y' }}</h2><a class="button secondary square" aria-label="Next month" href="?month={{ next_month|date:'Y-m' }}&amp;route={{ chosen_route|urlencode }}&amp;status={{ chosen_status|urlencode }}&amp;sort={{ chosen_sort|urlencode }}">›</a></div></div>
+  <form method="get" class="filters">
+    <label>Billing month <input type="month" name="month" value="{{ current|date:'Y-m' }}"></label>
+    <label>Payment route <select name="route"><option value="">All routes</option>{% for key, label in routes %}<option value="{{ key }}" {% if key == chosen_route %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
+    <label>Status <select name="status"><option value="">All statuses</option><option value="open" {% if chosen_status == 'open' %}selected{% endif %}>Open</option><option value="completed" {% if chosen_status == 'completed' %}selected{% endif %}>Complete</option><option value="review" {% if chosen_status == 'review' %}selected{% endif %}>Needs amount review</option></select></label>
+    <label>Sort <select name="sort"><option value="due">Due date</option><option value="name" {% if chosen_sort == 'name' %}selected{% endif %}>Name</option><option value="route" {% if chosen_sort == 'route' %}selected{% endif %}>Payment route</option></select></label>
+    <button class="button secondary" type="submit">Apply</button>
+  </form>
+  {% if rows %}<div class="table-scroll tracker-scroll">
+  <table class="tracker"><thead><tr><th scope="col">Obligation</th><th scope="col">Due</th><th scope="col">Payment target</th><th scope="col">Remaining</th><th scope="col">Status</th><th scope="col">Payment</th></tr></thead><tbody>
+  {% for row in rows %}{% with item=row.item state=row.state %}
+  <tr>
+    <th scope="row"><a href="{% url 'obligation_edit' item.pk %}">{{ item.label }}</a><small>{{ item.get_route_display }}</small></th>
+    <td data-label="Due">{% if item.due_on %}{{ item.due_on|date:'M j' }}{% else %}—{% endif %}</td>
+    <td data-label="Payment target">{% if state.uses_interest_target %}
+      <strong>{{ state.target|money }}</strong><small>Interest-avoidance{% if state.target_source == 'promotion' %} · <a href="{% url 'promotions' item.account_id %}">0% APR</a>{% endif %}</small>
+    {% elif item.legacy_complete %}{{ state.target|money }}{% else %}
+      <form class="inline-amount" action="{% url 'obligation_amount' item.pk %}" method="post">{% csrf_token %}
+        <label class="sr-only" for="amount-{{ item.pk }}">Confirmed amount for {{ item.label }}</label>
+        <input id="amount-{{ item.pk }}" name="amount" type="number" inputmode="decimal" step=".01" min="0" value="{{ item.confirmed_cents|amount_input }}" placeholder="{% if item.expected_cents is not None %}{{ item.expected_cents|amount_input }}{% else %}Unknown{% endif %}">
+        <button type="submit" class="button secondary compact" aria-label="Save amount for {{ item.label }}">Save</button>
+      </form>
+      {% if item.source_unverified %}<small>Imported {{ item.expected_cents|money }}</small>{% elif item.confirmed_cents is None and item.expected_cents is not None %}<small>Estimate {{ item.expected_cents|money }}</small>{% endif %}
+    {% endif %}</td>
+    <td data-label="Remaining">{{ state.remaining|money }}{% if state.posted %}<small>{{ state.posted|money }} posted</small>{% endif %}</td>
+    <td data-label="Status"><span class="status {{ state.tone }}">{{ state.label }}</span>{% if state.overdue and state.label != 'Overdue' %}<small class="warning-text">Past due</small>{% endif %}</td>
+    <td class="tracker-actions">{% if not state.closed %}<div class="actions">
+      {% if row.can_quick %}<form action="{% url 'obligation_post' item.pk %}" method="post">{% csrf_token %}<input type="hidden" name="token" value="{{ row.token }}"><input type="hidden" name="amount" value="{{ state.remaining }}"><button class="button compact primary" type="submit" title="Record {{ state.remaining|money }} as posted today">Post {{ state.remaining|money }}</button></form>{% endif %}
+      <a class="button compact secondary" href="{% url 'payment_new' %}?obligation={{ item.pk }}">Record payment</a></div>
+    {% else %}<a href="{% url 'obligation_edit' item.pk %}">Details</a>{% endif %}</td>
+  </tr>{% endwith %}{% endfor %}
+  </tbody></table></div>{% else %}<p class="empty standalone">No obligations match this month and filter. <a href="{% url 'definitions' %}">Manage recurring obligations</a></p>{% endif %}
+</section>
+{% include 'ledger/totals.html' %}
+{% endblock %}

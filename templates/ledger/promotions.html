@@ -1,0 +1,75 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}0% APR payoff · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div><a class="back" href="{% url 'accounts' %}">‹ Accounts</a><h1>0% APR payoff</h1><p>{{ account }}</p></div>
+  <div class="actions"><a class="button secondary" href="{% url 'statements' account.pk %}">Statements</a><a class="button primary" href="{% url 'promotion_new' account.pk %}">Add promotion</a></div>
+</header>
+{% if next_payment %}
+<div class="notice">
+  <strong>{{ next_payment.total|money }}</strong> interest-avoidance target for {{ next_payment.due_on|date:'M j, Y' }}.
+  {% if next_payment.outside is not None %}
+    {{ next_payment.installment|money }} in promotional installments and {{ next_payment.outside|money }} outside promotions.
+  {% else %}
+    <a href="{% url 'account_edit' account.pk %}">Enter the card balance</a> to include the amount outside promotions.
+  {% endif %}
+</div>
+{% endif %}
+<p class="quiet">Payoff schedules include due dates through the expiration date.</p>
+<div class="card-grid">
+  {% for promotion, plan, early in plans %}
+    <article class="panel data-card">
+      <div class="card-title">
+        <h2>{{ promotion }}</h2>
+        <a href="{% url 'promotion_edit' account.pk promotion.pk %}" aria-label="Edit {{ promotion }}">Edit</a>
+      </div>
+      <p class="quiet">{{ promotion.get_kind_display }}</p>
+      <dl class="account-stats">
+        <div><dt>{% if promotion.use_account_balance %}Current card balance owed{% else %}Promotional balance{% endif %}</dt><dd>{{ promotion.remaining_balance|money }}</dd>{% if promotion.remaining_balance_as_of %}<small>As of {{ promotion.remaining_balance_as_of|date:'M j, Y' }}</small>{% endif %}</div>
+        <div><dt>Expires</dt><dd>{{ promotion.expires_on|date:'M j, Y' }}</dd>{% if promotion.starts_on %}<small>Starts {{ promotion.starts_on|date:'M j, Y' }}</small>{% endif %}</div>
+      </dl>
+      {% if promotion.kind == 'equal_pay' %}<p>Contractual installment <strong>{{ promotion.installment_cents|money }}</strong></p>{% endif %}
+      {% if promotion.definition_id %}<p class="quiet">Interest-avoidance payment for <a href="{% url 'definition_edit' promotion.definition_id %}">{{ promotion.definition }}</a></p>{% endif %}
+      {% if plan.status == 'ready' %}
+        {% if promotion.kind != 'equal_pay' %}<p class="notice"><strong>{{ plan.amount|money }}</strong> per due date to pay off by expiration</p>{% endif %}
+        {% if plan.shortfall %}<p class="notice"><strong>{{ plan.shortfall|money }}</strong> would remain at expiration at the recorded installment amount.</p>{% endif %}
+        {% if plan.days_left == 0 %}<span class="status amber">Expires today</span>{% elif plan.days_left <= 30 %}<span class="status amber">Expires in {{ plan.days_left }} day{{ plan.days_left|pluralize }}</span>{% endif %}
+        <details>
+          <summary>{{ plan.count }} remaining due date{{ plan.count|pluralize }}</summary>
+          <ul class="allocation-list">
+            {% for due in plan.dates %}<li><time datetime="{{ due|date:'Y-m-d' }}">{{ due|date:'M j, Y' }}</time></li>{% endfor %}
+          </ul>
+        </details>
+      {% elif plan.status == 'paid' %}
+        <span class="status green">Paid off</span>
+      {% elif plan.status == 'expired' %}
+        <span class="status amber">Promotion expired</span>
+      {% elif plan.status == 'last_day' %}
+        <span class="status amber">Expires today</span>
+        <p>Check the issuer’s payoff deadline for today.</p>
+      {% elif plan.status == 'needs_schedule' %}
+        {% if promotion.definition_id %}<p>Set a due day on the linked recurring obligation to calculate a target.</p>{% else %}<p>To calculate a target, set one recurring monthly card schedule or enter the monthly due day on this promotion.</p>{% endif %}
+      {% elif plan.status == 'needs_balance' %}
+        <p><a href="{% url 'account_edit' account.pk %}">Enter the card balance</a> to calculate a target.</p>
+      {% else %}
+        <p>No due dates remain through expiration. The full <strong>{{ promotion.remaining_balance|money }}</strong> would need to be paid by {{ promotion.expires_on|date:'M j, Y' }}.</p>
+      {% endif %}
+      {% if early %}
+        <p><strong>Early target {{ promotion.target_on|date:'M j, Y' }}</strong>
+          {% if early.status == 'ready' %} · {{ early.amount|money }} per due date
+          {% elif early.status == 'paid' %} · Paid off
+          {% elif early.status == 'needs_balance' %} · Balance needed
+          {% elif early.status == 'needs_schedule' %} · Due schedule needed
+          {% endif %}
+        </p>
+        {% if early.status == 'expired' %}<span class="status amber">Early target passed</span>
+        {% elif early.status == 'last_day' or early.status == 'ready' and early.days_left == 0 %}<span class="status amber">Early target today</span>
+        {% elif early.status == 'no_dates' %}<span class="status amber">No due dates by early target</span>
+        {% elif early.status == 'ready' and early.days_left <= 30 %}<span class="status amber">Early target in {{ early.days_left }} day{{ early.days_left|pluralize }}</span>{% endif %}
+      {% endif %}
+    </article>
+  {% empty %}
+    <div class="panel data-card"><p>Add an introductory 0% APR, Equal Pay, or deferred-interest agreement to track its balance and payoff dates.</p></div>
+  {% endfor %}
+</div>
+{% endblock %}

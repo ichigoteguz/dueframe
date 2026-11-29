@@ -1,0 +1,33 @@
+{% extends 'ledger/base.html' %}
+{% block title %}Agent access · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head"><div><a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a><h1>Agent access</h1><p>Give each agent its own account, data, and write permissions.</p></div><a class="button primary" href="{% url 'agent_new' %}">Add an agent</a></header>
+<div class="dashboard-grid">
+  <section class="panel">
+    <div class="panel-head"><h2>Authorized agents</h2></div>
+    <ul class="event-list">{% for agent in grants %}
+      <li>
+        <div class="event-name"><strong>{{ agent }}</strong><small>{% if agent.oauth_client %}Hosted OAuth{% else %}Local token{% endif %} · {{ agent.accounts.all|length }} account{{ agent.accounts.all|length|pluralize }}</small></div>
+        {% if agent.revoked_at %}<span class="status neutral">Revoked</span>{% else %}
+          <a href="{% url 'agent_edit' agent.pk %}">Edit</a>
+          <form method="post" action="{% url 'agent_revoke' agent.pk %}">{% csrf_token %}<button type="submit" class="button secondary compact" data-confirm="Revoke this agent’s access?">Revoke</button></form>
+        {% endif %}
+      </li>
+    {% empty %}<li class="empty">No agents have been authorized.</li>{% endfor %}</ul>
+    <div class="data-card"><p>Local MCP endpoint</p><code>{{ local_endpoint }}</code>
+      {% if hosted_endpoint %}<p>Hosted MCP endpoint</p><code>{{ hosted_endpoint }}/agent/mcp</code>{% else %}<p class="quiet">Hosted OAuth access is disabled on this installation.</p>{% endif %}
+    </div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Changes &amp; review</h2>{% if pending %}<span class="status amber">{{ pending }} awaiting review</span>{% endif %}</div>
+    <ul class="event-list">{% for change in page %}
+      <li><div class="event-name"><a href="{% url 'agent_change' change.pk %}">{{ change.grant }} · {{ change.get_state_display }}</a><small>{{ change.submitted_at|date:'M j, Y, g:i a' }} · {{ change.request_id }}</small></div></li>
+    {% empty %}<li class="empty">No agent changes yet.</li>{% endfor %}</ul>
+    {% if page.has_other_pages %}<nav class="pagination" aria-label="Agent change pages">
+      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">‹ Previous</a>{% endif %}
+      <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
+      {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Next ›</a>{% endif %}
+    </nav>{% endif %}
+  </section>
+</div>
+{% endblock %}

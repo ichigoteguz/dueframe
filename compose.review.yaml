@@ -1,0 +1,36 @@
+name: dueframe-review
+
+services:
+  review:
+    container_name: dueframe-review
+    image: dueframe-review-local
+    build: .
+    restart: unless-stopped
+    environment:
+      DUEFRAME_DEBUG: '1'
+      DUEFRAME_REVIEW: '1'
+      DUEFRAME_DATA_DIR: /var/lib/dueframe
+      DUEFRAME_ALLOWED_HOSTS: localhost,127.0.0.1
+    command:
+      - sh
+      - -c
+      - >-
+        python manage.py migrate --noinput &&
+        python manage.py prepare_review &&
+        exec python manage.py runserver 0.0.0.0:8000 --noreload
+    ports:
+      - '127.0.0.1:8044:8000'
+    volumes:
+      - review_data:/var/lib/dueframe
+      - ./dueframe:/app/dueframe:ro
+      - ./ledger:/app/ledger:ro
+      - ./templates:/app/templates:ro
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://localhost:8000/health/', timeout=3).read()"]
+      interval: 5s
+      timeout: 4s
+      start_period: 15s
+      retries: 4
+
+volumes:
+  review_data:

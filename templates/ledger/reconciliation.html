@@ -1,0 +1,24 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}Reconcile records · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div><a class="back" href="{% url 'transactions' %}?month={{ current|date:'Y-m' }}">‹ Transactions</a><h1>Reconcile records</h1><p>Add from a recorded deposit or posted payment, or link a match. Linking uses the source’s posted date.</p></div>
+</header>
+<section class="panel">
+  <div class="panel-head">{% include 'ledger/report_month.html' %}</div>
+  <div class="payment-list">
+  {% for source, candidates in rows %}
+    <article class="payment-item">
+      <div class="card-title"><div><h2>{{ source.description }}</h2><p>{{ source.posted_on|date:'M j, Y' }} · {{ source.account }}</p></div><div class="payment-total"><strong>{{ source.cents|money }}</strong><span class="status neutral">{{ source.type|capfirst }}</span></div></div>
+      {% if candidates %}
+      <form method="post" class="payment-update" action="{% url 'transaction_link' source.type source.record.pk %}">
+        {% csrf_token %}
+        <label>Matching transaction <select name="entry" required><option value="">Choose an entry</option>{% for entry in candidates %}<option value="{{ entry.pk }}">{{ entry.description }} · {{ entry.posted_on|date:'M j' }} · {{ entry.type_label }}</option>{% endfor %}</select></label>
+        <button class="button primary compact" type="submit">Link transaction</button>
+      </form>
+      {% else %}<a class="button secondary compact" href="{% url 'transaction_from_source' source.type source.record.pk %}">Add from record</a>{% endif %}
+    </article>
+  {% empty %}<p class="empty standalone">No unreconciled records for this month.</p>{% endfor %}
+  </div>
+</section>
+{% endblock %}

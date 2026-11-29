@@ -1,0 +1,33 @@
+{% extends 'ledger/base.html' %}
+{% block title %}Bank connection · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head"><div><a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a><h1>Bank connection</h1><p>Preview posted transactions from a single Plaid bank login.</p></div></header>
+{% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
+{% if sandbox %}<p class="notice">Sandbox uses fictional accounts.</p>{% endif %}
+{% if not enabled %}
+<section class="panel data-card"><h2>Set up free bank access</h2><p>This installation is ready for Plaid’s free Trial plan. Set up a free Trial in the provider dashboard, then configure the private credentials for Dueframe.</p><a class="button secondary" href="https://plaid.com/docs/account/billing/#trial-plans" rel="noreferrer">Free Trial details</a></section>
+{% elif connected %}
+<div class="dashboard-grid">
+  <section class="panel data-card"><h2>Preview transactions</h2>
+    {% if form %}
+      {% if mappings %}<ul>{% for bank, account in mappings %}{% if account %}<li>{{ bank.name }}{% if bank.mask %} · ending {{ bank.mask }}{% endif %} is mapped to {{ account }}.</li>{% endif %}{% endfor %}</ul>{% endif %}
+      <form class="form-stack" method="post">{% csrf_token %}{{ form.as_div }}<button class="button primary" name="action" value="preview" type="submit">Preview posted transactions</button></form>
+    {% else %}
+      <p>Choose which bank account to review and match it to an account you’ve already added in Dueframe.</p>
+      <form method="post">{% csrf_token %}<button class="button primary" name="action" value="accounts" type="submit">Load bank accounts</button></form>
+    {% endif %}
+  </section>
+  <section class="panel data-card"><h2>Disconnect bank</h2><p>Revoke access to this bank login. Saved transactions and reviews stay in Dueframe.</p>
+    <form class="form-stack" method="post">{% csrf_token %}<label class="check-label"><input type="checkbox" name="confirm_disconnect" value="yes" required>Disconnect this bank login</label><button class="button secondary" name="action" value="disconnect" type="submit">Disconnect</button></form>
+  </section>
+</div>
+{% elif link %}
+<section class="panel data-card"><h2>Finish bank sign-in</h2><p>Authorize the accounts you want Dueframe to read in Plaid, then return here to finish.</p>
+  <div class="actions"><a class="button primary" href="{{ link.url }}" target="_blank" rel="noopener noreferrer">Open Plaid sign-in</a><form method="post">{% csrf_token %}<button class="button secondary" name="action" value="finish" type="submit">Check connection</button></form></div>
+</section>
+{% else %}
+<section class="panel data-card"><h2>Connect a bank</h2><p>Sign in through Plaid. Dueframe requests access to see posted transactions.</p>
+  <form class="form-stack" method="post">{% csrf_token %}<label class="check-label"><input type="checkbox" name="confirm_trial" value="yes" required>{% if sandbox %}Use fictional Sandbox accounts{% else %}My Plaid Dashboard shows the free Trial plan{% endif %}</label><button class="button primary" name="action" value="start" type="submit">Start bank sign-in</button></form>
+</section>
+{% endif %}
+{% endblock %}
