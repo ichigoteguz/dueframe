@@ -16,7 +16,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from .forecast import active_savings_transfers, cash_forecast, income_dates, upcoming_income
+from .forecast import active_savings_transfers, cash_forecast, checking_deposit_forecast, income_dates, upcoming_income
 from .forms import (AccountForm, AllocationsFormSet, CardStatementForm, IncomeReceiptForm, IncomeScheduleForm,
                     JsonUploadForm, ObligationForm, PaymentForm, PromotionForm, QuickAmountForm, RuleForm,
                     SavingsTransferForm)
@@ -24,6 +24,7 @@ from .models import (Account, AccountKind, Allocation, BalanceSnapshot, CardStat
                      DepositSavingsTransfer, EVENT_FIELDS, IncomeReceipt, IncomeSchedule, ImportBatch, ImportBinding,
                      ImportEntry, Institution, Obligation, Payment, PaymentState, Promotion, Route, Rule,
                      SavingsTransferRule)
+from .navigation import return_location
 from .portability import csv_export, json_export, json_import
 from .services import (TRANSITIONS, active_obligations, advance_payment, calendar_days, dollars, generate_through,
                        linked_promotion_schedule, month_of, obligation_positions, planning_obligations, position,
@@ -101,6 +102,7 @@ def dashboard(request):
         'cash_to_pay': cash_known + estimated, 'cash_known': cash_known, 'estimated': estimated, 'open_unknown': open_unknown,
         'overdue': overdue[:6], 'overdue_count': len(overdue), 'upcoming': upcoming[:8],
         'closing': closing, 'needs_amount': needs_amount[:6], 'pending': pending.select_related('destination')[:6],
+        'expected_deposits': checking_deposit_forecast(today, today + timedelta(days=29)),
         'groups': summary_groups(monthly), 'has_accounts': Account.objects.available().exists(),
         'has_setup_review': any(queue.exists() for queue in review_queues().values()),
     })
@@ -236,10 +238,12 @@ def edit_account(request, pk=None):
         messages.success(request, 'Account saved.')
         if reviewing:
             return redirect('setup_step', step='accounts')
-        return redirect('accounts' if item.active else reverse('accounts', query={'status': 'inactive'}))
+        return redirect(return_location(request, reverse('accounts') if item.active else
+                                        reverse('accounts', query={'status': 'inactive'})))
     return render(request, 'ledger/form.html', {
         'form': form, 'title': 'Review imported account' if reviewing else ('Edit account' if pk else 'New account'),
-        'back': 'accounts', 'setup_step': 'accounts' if reviewing else None,
+        'back': 'accounts', 'back_href': None if reviewing else return_location(request),
+        'setup_step': 'accounts' if reviewing else None,
         'account_for_payoff': account if pk and not reviewing and account.kind == AccountKind.CREDIT else None,
         'save_label': 'Save and mark reviewed' if reviewing else None,
         'instruction': 'Check the name, account type, activity status, and funding details. Enter balances only when you can date them.' if reviewing else None,
@@ -310,7 +314,7 @@ def edit_statement(request, account_pk, pk=None):
     statement = get_object_or_404(account.statements, pk=pk) if pk else CardStatement(account=account)
     ensure_months()
     form = CardStatementForm(request.POST if request.method == 'POST' else None, instance=statement)
-    back_href = reverse('statements', args=[account.pk])
+    back_href = return_location(request, reverse('statements', args=[account.pk]))
     if request.method == 'POST' and form.is_valid():
         form.save()
         messages.success(request, 'Statement saved.')
@@ -329,14 +333,15 @@ def delete_account(request, pk):
     if account.deleted_at:
         return redirect(reverse('accounts', query={'status': 'deleted'}))
     status = 'active' if account.active else 'inactive'
+    back = return_location(request, reverse('accounts', query={'status': status}))
     if request.method == 'POST':
         account.deleted_at = timezone.now()
         account.active = False
         account.save(update_fields=['deleted_at', 'active'])
         refresh_account_schedules(account, month_of(timezone.localdate()))
         messages.success(request, 'Account deleted. You can restore it from Deleted.')
-        return redirect(reverse('accounts', query={'status': status}))
-    return render(request, 'ledger/delete_account.html', {'account': account, 'status': status})
+        return redirect(back)
+    return render(request, 'ledger/delete_account.html', {'account': account, 'back_href': back})
 
 
 @login_required
@@ -348,7 +353,7 @@ def restore_account(request, pk):
         account.deleted_at = None
         account.save(update_fields=['deleted_at'])
         messages.success(request, 'Account restored as inactive.')
-    return redirect(reverse('accounts', query={'status': 'inactive'}))
+    return redirect(return_location(request, reverse('accounts', query={'status': 'inactive'})))
 
 
 @login_required
@@ -436,9 +441,11 @@ def edit_obligation(request, pk=None):
                 item.source_unverified = False
             item.save()
             messages.success(request, 'Obligation saved.')
-            return redirect('setup_step', step='amounts') if reviewing else redirect(tracker_url(item.billing_month))
+            return redirect('setup_step', step='amounts') if reviewing else redirect(
+                return_location(request, tracker_url(item.billing_month)))
     return render(request, 'ledger/form.html', {'form': form, 'title': 'Edit obligation' if pk else 'Add one-time obligation',
                                                'back': 'tracker', 'item': item if pk else None,
+                                               'back_href': None if reviewing else return_location(request, tracker_url(item.billing_month)),
                                                'payment_position': payment_position,
                                                'account_for_payoff': item.account if promotional_target is not None else None,
                                                'linked_statement': getattr(item, 'card_statement', None) if pk and
@@ -513,7 +520,7 @@ def edit_amount(request, pk):
         messages.success(request, 'Amount saved.')
     else:
         messages.error(request, 'Enter a valid amount for an applicable obligation.')
-    return redirect(tracker_url(item.billing_month))
+    return redirect(return_location(request, tracker_url(item.billing_month)))
 
 
 @login_required
@@ -526,7 +533,7 @@ def post_quick_payment(request, pk):
         messages.error(request, 'The payment was not recorded. Review the amount and any pending payments.')
     else:
         messages.success(request, 'Posted payment recorded.')
-    return redirect(tracker_url(item.billing_month))
+    return redirect(return_location(request, tracker_url(item.billing_month)))
 
 
 @login_required
@@ -544,6 +551,7 @@ def payments(request):
 
 @login_required
 def new_payment(request):
+    back = return_location(request, reverse('payments'))
     item = None
     if obligation_id := request.GET.get('obligation'):
         if not obligation_id.isascii() or not obligation_id.isdigit() or len(obligation_id) > 18:
@@ -576,8 +584,9 @@ def new_payment(request):
                 form_error(form, error)
             else:
                 messages.success(request, 'Payment recorded.')
-                return redirect('payments')
-    return render(request, 'ledger/new_payment.html', {'form': form, 'allocations': allocations, 'today': today})
+                return redirect(back)
+    return render(request, 'ledger/new_payment.html', {'form': form, 'allocations': allocations, 'today': today,
+                                                     'back_href': back})
 
 
 @login_required
@@ -592,7 +601,7 @@ def change_payment(request, pk):
         messages.error(request, 'That payment change could not be applied. Review the status and date.')
     else:
         messages.success(request, 'Payment status updated.')
-    return redirect('payments')
+    return redirect(return_location(request, reverse('payments')))
 
 
 @login_required

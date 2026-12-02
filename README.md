@@ -77,6 +77,10 @@ Save a dated cleared balance for each account. Dueframe treats records posted on
 
 In **Transactions**, add posted card purchases, cash expenses, and income. Use **Categories & rules** to match descriptions, optionally on a specific account. Set priority and an optional date tolerance for reconciliation. Use **Reconcile records** to link an existing transaction to a posted payment or received deposit, or add the transaction from that record. A linked record can be used once. If it changes, review the transaction before it returns to report totals.
 
+In **Transactions**, open the type filter to select multiple types. After editing or taking an action on a transaction, you return to the same month, filters, and page.
+
+Credit card repayments show the funding account and the destination card in one row. Import review and **Transactions → Reconcile records** list possible matches with the same amount and posting dates within three business days, excluding weekends. In an import, choose **Pair with** to add the other side to a saved repayment or transfer. For two entries already saved, choose **Review merge**, **Merge repayment**, or **Merge transfer** and review the resulting direction and date. If two internal transfer entries point in opposite directions, start from the outgoing entry. Use **Delete transaction** and confirm to remove a mistaken entry from the ledger and reports. The import history records the deletion.
+
 Use **Transactions → Transaction types** to add a main type, organize subtypes, or remove types from the entry menus. The **Type** dropdown in both **Add transaction** and **Review statement import** can also create a type or subtype without leaving the form. Subtypes inherit the accounting behavior of their parent. Removed types can be restored in Transaction types, and existing records keep their assigned types.
 
 **Budgets & reports** compares posted transactions with category limits by calendar month and shows a six-month history. Credit card repayments and internal transfers are separate from spending. Incoming loan repayments are separate from earned income. Track regular support and exceptional assistance with their own transaction types. Saving a dated account balance updates that account’s snapshot for the date.
@@ -105,7 +109,7 @@ In Dueframe, select **Send a daily ntfy notification** and set the time in **Rem
 
 ### Run the optional home relay
 
-The relay publishes HTTPS on port 8443 of `DUEFRAME_NTFY_LAN_IP`, separately from the main app. Reserve that LAN address on the router and keep port forwarding off. Start `ntfy` and `ntfy-gateway` with `docker compose -f compose.yaml -f compose.ntfy.yaml up -d ntfy ntfy-gateway`. Set `DUEFRAME_NTFY_CA_HOST_FILE` and `DUEFRAME_NTFY_TOKEN_HOST_FILE` to absolute file paths in a private directory. Copy `/data/caddy/pki/authorities/local/root.crt` from `ntfy-gateway` into the first file. Use `ntfy user`, `ntfy access`, and `ntfy token` in the `ntfy` container to create a read-only phone user and a write-only publisher on the `dueframe` topic. Store the publisher token in the second file. Preserve the relay's two Docker volumes for user credentials and certificate trust. [ntfy access control](https://docs.ntfy.sh/config/#access-control)
+The relay publishes HTTPS on port 8443 of `DUEFRAME_NTFY_LAN_IP`, separately from the main app. Reserve that LAN address on the router and keep port forwarding off. In the private `.env`, set the relay address and set `DUEFRAME_NTFY_CA_HOST_FILE` and `DUEFRAME_NTFY_TOKEN_HOST_FILE` to absolute file paths in a private directory. Then start `ntfy` and `ntfy-gateway` with `docker compose -f compose.yaml -f compose.ntfy.yaml up -d ntfy ntfy-gateway`. Copy `/data/caddy/pki/authorities/local/root.crt` from `ntfy-gateway` into the first file. Use `ntfy user`, `ntfy access`, and `ntfy token` in the `ntfy` container to create a read-only phone user and a write-only publisher on the `dueframe` topic. Store the publisher token in the second file. Preserve the relay's two Docker volumes for user credentials and certificate trust. [ntfy access control](https://docs.ntfy.sh/config/#access-control)
 
 Set `DUEFRAME_NTFY_TOPIC_URL=https://ntfy-gateway:8443/dueframe` and run `docker compose -f compose.yaml -f compose.ntfy.yaml up -d --build`. To use the same files with plain `docker compose` on this installation, set `COMPOSE_PATH_SEPARATOR=,` and `COMPOSE_FILE=compose.yaml,compose.ntfy.yaml` in the private `.env` file. Docker Desktop starts the relay with the rest of the Dueframe group.
 
@@ -115,11 +119,17 @@ For an existing ntfy server, set `DUEFRAME_NTFY_TOPIC_URL` to the full topic URL
 
 Plaid's free Trial plan for eligible U.S. and Canadian teams allows up to 10 live connections. Removed connections still count toward the limit. Confirm the Dashboard shows **Trial** before configuring Dueframe. Capital One is listed for transactions, with renewed consent required after one year. The first real sign-in is needed to verify coverage for the specific account. [Plaid Trial terms](https://plaid.com/docs/account/billing/#trial-plans) · [Plaid US coverage](https://plaid.com/docs/institutions/) · [Capital One requirements](https://plaid.com/docs/link/oauth/)
 
-Enable the pilot only with free Trial credentials. Put the Plaid Production secret for that Trial team in a private file outside the checkout. Set `DUEFRAME_PLAID_CLIENT_ID` and set `DUEFRAME_PLAID_SECRET_HOST_FILE` to that file's absolute path in `.env`. Add `compose.plaid.yaml` to the existing Compose file list and start the project. For example, with the home notification relay, use `COMPOSE_FILE=compose.yaml,compose.ntfy.yaml,compose.plaid.yaml` and `COMPOSE_PATH_SEPARATOR=,`.
+Each installation uses the Client ID and **Production secret** from its own free Trial team. Put the Production secret in a private file outside the checkout. Set `DUEFRAME_PLAID_CLIENT_ID` and set `DUEFRAME_PLAID_SECRET_HOST_FILE` to that file's absolute path in the local `.env`. Keep both keys out of Git. Add `compose.plaid.yaml` to the existing Compose file list and run `docker compose up -d --build --wait`. Use `COMPOSE_PATH_SEPARATOR=,` and `COMPOSE_FILE=compose.yaml,compose.plaid.yaml`, or `COMPOSE_FILE=compose.yaml,compose.ntfy.yaml,compose.plaid.yaml` if you also use the home notification relay. [Plaid API Keys](https://dashboard.plaid.com/developers/keys)
 
-In **Import & export → Bank connection**, start a sign-in, approve one bank login through Plaid, then return to Dueframe and select **Check connection**. The approval stays on Plaid's hosted page. Dueframe checks completion from its own server and needs no inbound webhook or public hostname. The long-lived access token stays in the private Docker app volume and is excluded from export ZIPs and JSON. [Plaid Hosted Link](https://plaid.com/docs/link/hosted-link/)
+In **Import & export → Bank connections**, start a sign-in, approve a bank login through Plaid, then return to Dueframe and select **Check connection**. Use **Add another bank** for each additional institution. The approval stays on Plaid's hosted page. Dueframe checks completion from its own server and needs no inbound webhook or public hostname. Access tokens stay in the private Docker app volume and are excluded from export ZIPs and JSON. [Plaid Hosted Link](https://plaid.com/docs/link/hosted-link/)
 
-Load bank accounts and match one USD checking, savings, or credit account to a Dueframe account of the same type. Preview seven or 30 days of posted activity. Your usual review screen flags overlaps and keeps repeated source transactions from being added twice. Compare the first batch with the bank before committing. This pilot runs on demand and previews transactions. It leaves recorded balances and statements as saved. Use **Disconnect** to revoke access while keeping reviewed imports. Use a separate debug instance with `DUEFRAME_PLAID_MODE=sandbox` and a Sandbox secret file for fictional accounts.
+Select **Load bank accounts** under the institution you want to review, then match a USD checking, savings, or credit account to a Dueframe account of the same type. Preview seven or 30 days of posted activity. Your usual review screen flags overlaps and keeps repeated source transactions from being added twice. Compare the first batch with the bank before committing. This pilot runs on demand and previews transactions. It leaves recorded balances and statements as saved. Each bank has a **Disconnect** control that revokes its own login while keeping reviewed imports. Use a separate debug instance with `DUEFRAME_PLAID_MODE=sandbox` and a Sandbox secret file for fictional accounts.
+
+Use **Save account match** to prepare an account for refresh without previewing it first. **Refresh all connections** checks the last 30 days of posted activity in each matched account and queues new activity for review. You can start it from **Bank connections** or **Import History**. One account's connection problem is reported alongside the other results, and unmatched accounts appear with a prompt to match them.
+
+## Review import history
+
+Open **Import & export → Import History** for the review queue. **Awaiting review** opens by default and groups imports by account. Use **Reviewed** to find completed imports and **Deleted imports** to restore removed batches. Bank, agent, and PDF imports appear in these tabs. The PDF upload has its own entry under **Import & export**.
 
 ## Import downloaded PDF statements
 
@@ -133,9 +143,27 @@ Use **Delete statement import** on a preview or reviewed import to move it to **
 
 ## Connect an AI agent
 
-Open **Import & export → Manage agents**. Select the accounts and readable data, then choose **Disabled**, **Review before applying**, or **Direct writes** for the offered operations. Agent access starts with no write permissions. To submit bank or other external records for review, grant **Submit imports for owner review**. The owner maps the data by granting the agent access to the relevant Dueframe account, and the agent sends the corresponding Dueframe account ID. Review submitted batches under **Statement imports**.
+### Create a local agent
 
-For a local or LAN client, add a local agent and provide its one-time token to the client as a bearer credential for `/agent/mcp`. Trust the existing Dueframe HTTPS certificate on that client. **Changes & review** shows approval status and before and after values. Use **Revoke** to withdraw client access. Full restores revoke existing agent grants and preserve the audit trail.
+1. In Dueframe, open **Import & export → Manage agents → Add an agent**. Name the agent, select its authorized accounts, and check the data it can read. For a first test, select one account and **Transactions**, and leave each write action **Disabled**. Leave both **Hosted OAuth** fields blank.
+2. Save the agent and copy the **MCP endpoint** and **Bearer token**. Dueframe shows the token value once. Keep it private and use a separate token for each agent. Use **Revoke** if you need to replace a lost or shared token, then create an agent with the intended permissions again.
+3. In your MCP client, add a **Streamable HTTP** server using the endpoint copied from Dueframe. A local endpoint might be `https://127.0.0.1/agent/mcp`. The client must be able to reach the address shown and trust the Dueframe HTTPS certificate. Follow [Start on Windows](#start-on-windows) for certificate setup. For a client on another device, use your installation's configured LAN address.
+
+### Set up Codex on Windows
+
+1. Search Windows for **Edit environment variables for your account**. Under **User variables**, create `DUEFRAME_MCP_TOKEN` and paste the bearer token into its **value**.
+2. In Codex's MCP server setup, enter the Dueframe URL. In **Bearer token environment variable**, enter only the variable name `DUEFRAME_MCP_TOKEN`. Keep the token value in the Windows user variable.
+3. Fully quit and reopen Codex so it reads the new variable. Ask, “Which Dueframe accounts can you see?” The `list_accounts` tool should return the accounts you selected. If the server returns `401`, check that Codex can read the Windows user variable and that the token belongs to an active agent grant.
+
+If you use the Codex CLI, register the server with the same variable name and the endpoint from Dueframe:
+
+```powershell
+codex mcp add dueframe --url https://127.0.0.1/agent/mcp --bearer-token-env-var DUEFRAME_MCP_TOKEN
+```
+
+### Review agent activity
+
+Use **Review before applying** to approve proposed changes in **Changes & review**, or select **Direct writes** for individual actions you want the agent to apply immediately. **Submit imports for owner review** queues structured records in **Import History** for an authorized account. To let an agent read imported activity, save the reviewed transactions first. **Changes & review** shows approval status and before and after values. Full backups preserve the audit trail, and restoring an instance revokes the copied grants.
 
 The MCP service supports Streamable HTTP for protocol revisions 2026-07-28, 2025-11-25, and 2025-06-18. Use `list_accounts` and `list_categories` for IDs, `get_records` for bounded reads, and `analyze` for account-level forecast and budget calculations. Monetary results use USD cents. Budget limits are global, and spending analysis is restricted to the requested authorized account. Use record revisions for updates and a fresh request ID for each new change. Retry the same intent with its original request ID. [MCP transport specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
 
@@ -167,10 +195,10 @@ docker compose run --rm --no-deps web python manage.py backup_dueframe
 docker compose up -d --build
 ```
 
-To verify a backup in an isolated instance, use a separate Compose project name with a separate local environment file and unused bind address, or use the development commands below with a fresh `DUEFRAME_DATA_DIR`. For a live restore, stop the app and its background services first and pass a ZIP filename from the configured backup directory. An existing database is backed up before it is replaced.
+To verify a backup in an isolated instance, use a separate Compose project name with a separate local environment file and unused bind address, or use the development commands below with a fresh `DUEFRAME_DATA_DIR`. For a live restore, stop the app and its background services first and pass a ZIP filename from the configured backup directory. An existing database is backed up before it is replaced. Unfinished bank refreshes are cleared from the restored copy.
 
 ```powershell
-docker compose stop caddy reminders backup web
+docker compose stop
 docker compose run --rm --no-deps web python manage.py restore_dueframe /backups/dueframe-YYYYMMDD-HHMMSS-ffffff.zip --replace
 docker compose up -d
 ```

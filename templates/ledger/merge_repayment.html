@@ -1,0 +1,24 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}{{ title }} · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head"><div><a class="back" href="{{ back_href }}">‹ Back</a><h1>{{ title }}</h1><p>{{ entry.description }} · {{ entry.posted_on|date:'M j, Y' }} · {{ entry.signed_cents|money }}</p></div></header>
+<section class="panel data-card edit-form">
+  <p>{% include 'ledger/transaction_accounts.html' %}</p>
+  {% if candidates %}
+    <p>Choose the duplicate. Each option shows the merged direction and posted date.</p>
+    <form method="post">
+      {% csrf_token %}
+      <div class="field"><label for="matching-entry">Matching transaction</label>
+        <select id="matching-entry" name="entry" required>
+          <option value="">Choose a transaction</option>
+          {% for other, match in candidates %}<option value="{{ other.pk }}" {% if other.pk|stringformat:'s' == selected %}selected{% endif %}>{{ other.description }} ({{ other.posted_on|date:'M j, Y' }}) → Keep {{ match.funding }} to {{ match.destination }}, {{ match.posted_on|date:'M j, Y' }}</option>{% endfor %}
+        </select>
+      </div>
+      <div class="actions"><button class="button primary" type="submit">{{ title }}</button><a class="button secondary" href="{{ back_href }}">Cancel</a></div>
+    </form>
+  {% else %}
+    <p>No matching transaction was found. Check the accounts and amount on both copies.</p>
+    <a class="button secondary" href="{% url 'transaction_edit' entry.pk %}?next={{ request.get_full_path|urlencode:'' }}">Edit transaction</a>
+  {% endif %}
+</section>
+{% endblock %}

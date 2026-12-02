@@ -1,11 +1,8 @@
 {% extends 'ledger/base.html' %}
-{% block title %}Statement imports · Dueframe{% endblock %}
+{% block title %}Import PDF statement · Dueframe{% endblock %}
 {% block content %}
-<header class="page-head"><div><a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a><h1>Statement imports</h1></div></header>
-<nav class="actions account-filters" aria-label="Filter statement imports"><a class="button secondary" href="{% url 'statement_imports' %}" {% if not deleted %}aria-current="page"{% endif %}>Current imports</a><a class="button secondary" href="?status=deleted" {% if deleted %}aria-current="page"{% endif %}>Deleted imports</a></nav>
-<div class="dashboard-grid">
-  {% if not deleted %}<section class="panel data-card">
-    <h2>Import PDF statement</h2>
+<header class="page-head"><div><a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a><h1>Import PDF statement</h1></div><a class="button secondary" href="{% url 'import_history' %}">Import History</a></header>
+<section class="panel data-card">
     <p>Use the original downloaded PDF with selectable text. Dueframe reads US-dollar statements locally. Maximum 8 MB and 60 pages.</p>
     <ul>
       <li>Checking and savings tables with date, description, and signed amount or debit and credit columns.</li>
@@ -16,17 +13,5 @@
       {% csrf_token %}{{ form.as_div }}
       <button class="button primary" type="submit">Preview statement</button>
     </form>
-  </section>{% endif %}
-  <section class="panel">
-    <div class="panel-head"><h2>{% if deleted %}Deleted imports{% else %}Import history{% endif %}</h2></div>
-    <ul class="event-list">{% for batch in page %}
-      <li><div class="event-name"><a href="{% url 'statement_import_review' batch.pk %}">{{ batch.account }} · {{ batch.get_origin_display }}</a><small>{{ batch.created_at|date:'M j, Y' }}</small></div>{% if deleted %}<span class="status neutral">Deleted</span>{% elif batch.committed_at %}<span class="status green">Reviewed</span>{% else %}<span class="status amber">Awaiting review</span>{% endif %}</li>
-    {% empty %}<li class="empty">No statement imports yet.</li>{% endfor %}</ul>
-    {% if page.has_other_pages %}<nav class="pagination" aria-label="Import history pages">
-      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}{% if deleted %}&amp;status=deleted{% endif %}">‹ Previous</a>{% endif %}
-      <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
-      {% if page.has_next %}<a href="?page={{ page.next_page_number }}{% if deleted %}&amp;status=deleted{% endif %}">Next ›</a>{% endif %}
-    </nav>{% endif %}
-  </section>
-</div>
+</section>
 {% endblock %}

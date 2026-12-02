@@ -3,7 +3,7 @@ from django.core.exceptions import ValidationError
 from django.db.models import Q
 
 from .forms import MoneyFormMixin, MonthField, currency, day_input
-from .models import (INFLOW_KINDS, Account, AccountKind, ClassificationRule, DebtPlan, MonthlyBudget,
+from .models import (CASH_ACCOUNT_KINDS, INFLOW_KINDS, Account, AccountKind, ClassificationRule, DebtPlan, MonthlyBudget,
                      PayoffQuote, SpendingCategory, TransactionEntry, TransactionKind)
 from .planning import matching_rule
 from .services import dollars
@@ -40,7 +40,7 @@ class TransactionForm(MoneyFormMixin, forms.ModelForm):
         widgets = {'posted_on': day_input()}
         labels = {'posted_on': 'Posted date', 'description': 'Merchant or description', 'counterparty': 'Other account'}
         help_texts = {'category': 'Optional for expenses, support, assistance, and refunds.',
-                      'counterparty': 'Optional. Record the destination of a transfer or repayment.'}
+                      'counterparty': 'For a transfer or repayment, choose the account on the other side.'}
 
     def __init__(self, *args, source=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -53,8 +53,8 @@ class TransactionForm(MoneyFormMixin, forms.ModelForm):
             self.data = self.data.copy()
             self.data['kind'] = self.initial['kind'] or fixed
         account_id = source.account.pk if source else self.instance.account_id
-        self.fields['account'].queryset = Account.objects.available(account_id)
-        self.fields['counterparty'].queryset = Account.objects.available(self.instance.counterparty_id)
+        self.fields['account'].queryset = Account.objects.available(account_id, self.instance.counterparty_id)
+        self.fields['counterparty'].queryset = Account.objects.available(account_id, self.instance.counterparty_id)
         self.fields['kind'].help_text = ('Use the linked payment type or choose one of its subtypes.' if fixed else
                                          'Choose a type to override a rule. Expense is the default when available.')
         if source:
@@ -89,6 +89,10 @@ class TransactionForm(MoneyFormMixin, forms.ModelForm):
         clean_type_field(self, data, keep)
         if data.get('kind') and self.source and ((data['kind'] in INFLOW_KINDS) != (self.source.kind in INFLOW_KINDS)):
             self.add_error('kind', 'Choose a transaction type with the same direction as the linked record.')
+        counterparty = data.get('counterparty')
+        if (not self.source and data.get('kind') == TransactionKind.CARD_PAYMENT and account and counterparty
+                and account.kind == AccountKind.CREDIT and counterparty.kind in CASH_ACCOUNT_KINDS):
+            data['account'], data['counterparty'] = counterparty, account
         return data
 
 

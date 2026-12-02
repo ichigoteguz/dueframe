@@ -9,16 +9,17 @@ def type_value(item):
 
 
 def available_types(keep='', include_archived=False):
+    kept = {keep} if isinstance(keep, str) else set(keep or ())
     archived = set(ArchivedTransactionKind.objects.values_list('kind', flat=True))
     custom = list(TransactionType.objects.select_related('parent'))
 
     def options(rows):
         return [{'value': f'custom:{item.pk}', 'label': item.label, 'kind': item.kind}
-                for item in rows if include_archived or not item.archived or f'custom:{item.pk}' == keep]
+                for item in rows if include_archived or not item.archived or f'custom:{item.pk}' in kept]
 
     result = []
     for kind, label in TransactionKind.choices:
-        if include_archived or kind not in archived or kind == keep:
+        if include_archived or kind not in archived or kind in kept:
             result.append({'value': kind, 'label': label, 'kind': kind})
         result.extend(options(item for item in custom if item.kind == kind and item.under_builtin))
     for root in (item for item in custom if not item.parent_id and not item.under_builtin):

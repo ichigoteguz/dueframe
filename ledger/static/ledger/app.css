@@ -156,6 +156,8 @@ button, select, summary { cursor: pointer; }
 .event-name a:hover { text-decoration: underline; }
 .event-name small { display: block; margin-top: .12rem; }
 .event-value { flex: 0 0 auto; font-variant-numeric: tabular-nums; font-weight: 640; }
+.deposit-amount { flex-shrink: 1; min-width: 0; max-width: 55%; text-align: right; overflow-wrap: anywhere; }
+.deposit-amount small { display: block; font-weight: 400; }
 .date-chip { display: grid; text-align: center; width: 42px; flex: 0 0 42px; padding: .27rem .15rem; border-radius: 8px; background: var(--success-bg); color: var(--success-ink); line-height: 1.05; }
 .date-chip span { font-size: .63rem; font-weight: 700; text-transform: uppercase; }
 .date-chip strong { margin-top: .14rem; font-size: 1.12rem; }
@@ -182,6 +184,16 @@ td small, th small { display: block; font-weight: 450; }
 .period-nav h2 { min-width: 7.5rem; text-align: center; }
 .filters { border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); display: flex; flex-wrap: wrap; align-items: flex-end; gap: .65rem; padding: .73rem 19px; }
 .filters + .table-scroll tbody tr:first-child { border-top: 0; }
+.transactions-panel { overflow: visible; }
+.type-filter { position: relative; }
+.type-filter > summary { display: list-item; width: fit-content; cursor: pointer; }
+.type-filter-menu { position: absolute; z-index: 2; top: calc(100% + .3rem); inset-inline-start: 0; width: min(20rem, calc(100vw - 3rem)); padding: .75rem; border: 1px solid var(--field-border); border-radius: 9px; background: var(--paper); box-shadow: 0 8px 24px #0002; }
+.type-filter fieldset { min-width: 0; border: 0; margin: 0 0 .65rem; padding: 0; }
+.type-filter legend { margin-bottom: .3rem; font-weight: 650; }
+.type-filter-options { max-height: min(40vh, 15rem); overflow-y: auto; overscroll-behavior: contain; padding: 0 .25rem; }
+.type-filter-options label { display: flex; min-height: 2rem; padding-block: .2rem; cursor: pointer; }
+.type-filter-options input { flex-shrink: 0; }
+.import-matches { margin: .35rem 0; padding-inline-start: 1rem; font-size: .85rem; }
 label { display: block; color: var(--ink); font-size: .88rem; font-weight: 620; }
 input:not([type=checkbox], [type=hidden]), select, textarea { display: block; width: 100%; min-height: 39px; border-radius: 8px; padding: .42rem .55rem; border: 1px solid var(--field-border); color: var(--ink); background: var(--paper); }
 label > :is(input:not([type=checkbox]), select), .field label + :is(input, select, textarea) { margin-top: .22rem; }

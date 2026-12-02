@@ -2,6 +2,7 @@ import json
 import os
 import re
 import tempfile
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 from http.client import HTTPException, HTTPSConnection
@@ -21,6 +22,13 @@ from .statement_imports import digest_values, stage_records
 
 class PlaidError(ValidationError):
     pass
+
+
+@dataclass(frozen=True)
+class BankConnection:
+    key: str
+    name: str
+    access_token: str = field(repr=False)
 
 
 def configured():
@@ -70,17 +78,43 @@ def call(path, data):
         connection.close()
 
 
-def connection_file():
-    return settings.DATA_DIR / f'plaid-{settings.PLAID_MODE}.token'
+def connection_directory():
+    return settings.DATA_DIR / f'plaid-{settings.PLAID_MODE}-connections'
 
 
-def access_token():
+def connection_file(key):
+    if key == 'legacy':
+        return settings.DATA_DIR / f'plaid-{settings.PLAID_MODE}.token'
+    if not re.fullmatch('[a-f0-9]{64}', key):
+        raise PlaidError('Choose a saved bank connection.')
+    return connection_directory() / f'{key}.token'
+
+
+def read_connection(key):
+    path = connection_file(key)
     try:
-        return connection_file().read_text(encoding='ascii').strip()
+        contents = path.read_text(encoding='ascii').strip()
     except FileNotFoundError:
-        return ''
+        return None
     except (OSError, ValueError) as error:
         raise PlaidError('Dueframe could not read the saved bank connection.') from error
+    try:
+        if key == 'legacy':
+            name, access = 'Previously connected bank', contents
+        else:
+            data = json.loads(contents)
+            name, access = data['name'], data['access_token']
+        if not isinstance(name, str) or not name or not valid_token(access, 'access'):
+            raise ValueError
+    except (TypeError, KeyError, ValueError) as error:
+        raise PlaidError('A saved bank connection could not be read.') from error
+    return BankConnection(key, name, access)
+
+
+def connections():
+    keys = [file.stem for file in connection_directory().glob('*.token')]
+    items = [connection for key in ['legacy', *keys] if (connection := read_connection(key)) is not None]
+    return sorted(items, key=lambda connection: (connection.name.casefold(), connection.key))
 
 
 def valid_token(value, kind):
@@ -106,36 +140,46 @@ def start_link(user_key):
 def finish_link(link_token):
     result = call('/link/token/get', {'link_token': link_token})
     try:
-        tokens = {item['public_token'] for session in (result.get('link_sessions') or [])
-                  for item in ((session.get('results') or {}).get('item_add_results') or [])}
+        items = {item['public_token']: item for session in (result.get('link_sessions') or [])
+                 for item in ((session.get('results') or {}).get('item_add_results') or [])}
     except (AttributeError, KeyError, TypeError) as error:
         raise PlaidError('The bank returned an unsupported connection result.') from error
-    if not tokens:
+    if not items:
         raise PlaidError('Plaid has not confirmed the sign-in yet. Finish in the other tab, then try again.')
-    if len(tokens) != 1 or not valid_token(token := tokens.pop(), 'public'):
+    if len(items) != 1:
         raise PlaidError('Connect one bank login at a time.')
-    if access_token():
-        raise PlaidError('A bank login is already connected.')
+    token, item = next(iter(items.items()))
+    if not valid_token(token, 'public'):
+        raise PlaidError('Plaid did not return a usable bank connection.')
+    key = digest_values('plaid-link', environment(), token)
+    if connection := read_connection(key):
+        return connection
+    institution = item.get('institution')
+    reported_name = institution.get('name') if isinstance(institution, dict) else None
+    name = (' '.join(reported_name.split())[:160] if isinstance(reported_name, str) else '') or 'Connected bank'
     pending_path = None
     try:
-        with tempfile.NamedTemporaryFile(dir=settings.DATA_DIR, mode='w', encoding='ascii', delete=False) as pending:
+        directory = connection_directory()
+        directory.mkdir(mode=0o700, exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=directory, mode='w', encoding='ascii', delete=False) as pending:
             pending_path = Path(pending.name)
             access = call('/item/public_token/exchange', {'public_token': token}).get('access_token')
             if not valid_token(access, 'access'):
                 raise PlaidError('Plaid did not return a usable bank connection.')
-            pending.write(access)
-        os.replace(pending_path, connection_file())
+            json.dump({'name': name, 'access_token': access}, pending)
+        os.replace(pending_path, connection_file(key))
     except OSError as error:
         raise PlaidError('Dueframe could not save this connection. Check the Plaid Dashboard before trying again.') from error
     finally:
         if pending_path is not None:
             pending_path.unlink(missing_ok=True)
+    return BankConnection(key, name, access)
 
 
-def disconnect(access):
-    call('/item/remove', {'access_token': access})
+def disconnect(connection):
+    call('/item/remove', {'access_token': connection.access_token})
     try:
-        connection_file().unlink(missing_ok=True)
+        connection_file(connection.key).unlink(missing_ok=True)
     except OSError as error:
         raise PlaidError('Bank access was revoked. Dueframe could not remove the local credential file.') from error
 
@@ -206,26 +250,37 @@ def posted_transactions(access, bank, day_count):
     raise PlaidError('There are too many transactions in this range. Try the last seven days.')
 
 
-@transaction.atomic
-def stage_preview(bank, account, rows):
+def account_fingerprint(bank):
+    return digest_values('plaid', environment(), bank['id'])
+
+
+def save_account_match(bank, account):
     if not account.active or account.deleted_at or account.kind != bank['kind']:
         raise PlaidError('Choose an active Dueframe account of the same type as the bank account.')
-    if not rows:
-        return None
-    namespace = digest_values('plaid', environment(), bank['id'])
+    namespace = account_fingerprint(bank)
     mapping, _ = BankAccountMapping.objects.get_or_create(fingerprint=namespace, defaults={'account': account})
     if mapping.account_id != account.pk:
         raise PlaidError('This bank account is already mapped to a different Dueframe account.')
+    return namespace
+
+
+@transaction.atomic
+def stage_preview(bank, account, rows, *, queue_only=False):
+    namespace = save_account_match(bank, account)
+    if not rows:
+        return None
     digest = digest_values(namespace, account.pk, rows)
     batches = StatementImport.objects.filter(origin=StatementImport.Origin.BANK)
     if batch := batches.filter(digest=digest).first():
-        return batch
+        return batch if not queue_only or not (batch.committed_at or batch.deleted_at) else None
 
     keyed = {digest_values(account.pk, namespace, row['external_id']): row for row in rows}
-    previous = StatementImportRow.objects.filter(external_key__in=keyed, batch__committed_at__isnull=False)
-    reviewed = {(r.external_key, r.posted_on.isoformat(), r.description, r.amount_cents) for r in previous}
+    previous = StatementImportRow.objects.filter(external_key__in=keyed)
+    if not queue_only:
+        previous = previous.filter(batch__committed_at__isnull=False)
+    already_recorded = {(r.external_key, r.posted_on.isoformat(), r.description, r.amount_cents) for r in previous}
     pending = [row for key, row in keyed.items()
-               if (key, row['posted_on'], row['description'], row['amount_cents']) not in reviewed]
+               if (key, row['posted_on'], row['description'], row['amount_cents']) not in already_recorded]
     if not pending:
         return None
     return stage_records(account, StatementImport.Origin.BANK, 'Plaid bank connection', digest, pending,

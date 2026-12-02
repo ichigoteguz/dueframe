@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date
 from pathlib import Path
 
 from django.conf import settings
@@ -15,6 +15,8 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
+from .card_repayments import (FUNDING_KINDS, POSTING_BUSINESS_DAYS, POSTING_LOOKAROUND, merge_match, posting_gap,
+                              repayment_merge, repayment_pair)
 from .models import (CASH_ACCOUNT_KINDS, AccountKind, BalanceSnapshot, CardStatement, StatementImport,
                      StatementImportRow, TransactionEntry, TransactionKind)
 from .pdf_statement import MAX_PDF_BYTES, MAX_ROWS
@@ -26,7 +28,6 @@ SUMMARY_LABELS = {'closed_on': 'Statement closing date', 'balance_cents': 'State
                   'due_on': 'Payment due date', 'minimum_cents': 'Minimum payment',
                   'interest_saving_cents': 'Issuer Interest Saving Balance'}
 TRANSFER_KINDS = (TransactionKind.CARD_PAYMENT, TransactionKind.TRANSFER, TransactionKind.DEBT_PAYMENT)
-MATCH_DAYS = 3
 
 
 def digest_values(*values):
@@ -140,27 +141,53 @@ def stage_records(account, origin, source, digest, records, summary=None, warnin
 def match_candidates(batch, rows):
     if not rows:
         return {}
-    days = timedelta(days=MATCH_DAYS)
-    lower = min(row.posted_on for row in rows) - days
-    upper = max(row.posted_on for row in rows) + days
+    lower = min(row.posted_on for row in rows) - POSTING_LOOKAROUND
+    upper = max(row.posted_on for row in rows) + POSTING_LOOKAROUND
+    same_account = Q(account=batch.account) | Q(counterparty=batch.account, kind__in=TRANSFER_KINDS)
+    opposite_side = Q()
+    if batch.account.kind == AccountKind.CREDIT:
+        opposite_side = Q(account__kind__in=CASH_ACCOUNT_KINDS, kind__in=FUNDING_KINDS)
+    elif batch.account.kind in CASH_ACCOUNT_KINDS:
+        opposite_side = Q(account__kind=AccountKind.CREDIT, kind=TransactionKind.CARD_PAYMENT)
+        transfer_kinds = [TransactionKind.TRANSFER]
+        if any(row.kind == TransactionKind.TRANSFER for row in rows):
+            transfer_kinds.extend((TransactionKind.EXPENSE, TransactionKind.OTHER_INCOME))
+        opposite_side |= Q(account__kind__in=CASH_ACCOUNT_KINDS, kind__in=transfer_kinds)
     transaction_rows = TransactionEntry.objects.filter(
-        Q(account=batch.account) | Q(counterparty=batch.account, kind__in=TRANSFER_KINDS),
+        same_account | opposite_side,
         posted_on__range=(lower, upper), amount_cents__in={row.amount_cents for row in rows},
-    ).select_related('account').prefetch_related('imports')
+    ).select_related('account', 'counterparty', 'payment')
     by_amount = defaultdict(list)
     for entry in transaction_rows:
         by_amount[entry.amount_cents].append(entry)
     keys = {row.external_key for row in rows if row.external_key}
-    identities = {row.canonical_key: row.transaction for row in
-                  StatementImportRow.objects.filter(canonical_key__in=keys).select_related('transaction__account')}
+    identities = {row.canonical_key: row for row in StatementImportRow.objects.filter(canonical_key__in=keys)
+                  .select_related('transaction__account', 'transaction__counterparty')}
     matches = {}
     for row in rows:
         exact = identities.get(row.external_key)
         if exact:
-            matches[row.pk] = ([exact], exact)
-        else:
-            entries = [entry for entry in by_amount[row.amount_cents] if abs((entry.posted_on - row.posted_on).days) <= MATCH_DAYS]
-            matches[row.pk] = (entries, None)
+            matches[row.pk] = ([exact.transaction] if exact.transaction_id else [], exact, {})
+            continue
+        incoming = TransactionEntry(account=batch.account, posted_on=row.posted_on, amount_cents=row.amount_cents,
+                                    kind=row.kind, description=row.description)
+        entries, pairs = [], {}
+        for entry in by_amount[row.amount_cents]:
+            if posting_gap(entry.posted_on, row.posted_on) > POSTING_BUSINESS_DAYS:
+                continue
+            if repayment := repayment_pair(entry, incoming):
+                pairs[entry.pk] = repayment_merge(*repayment)
+            elif (entry.account_id != batch.account_id and entry.account.kind in CASH_ACCOUNT_KINDS
+                  and batch.account.kind in CASH_ACCOUNT_KINDS):
+                transfer, other = (incoming, entry) if row.kind == TransactionKind.TRANSFER else (entry, incoming)
+                if transfer.kind == TransactionKind.TRANSFER and (match := merge_match(transfer, other)):
+                    pairs[entry.pk] = match
+            if (entry.pk in pairs or entry.account_id == batch.account_id
+                    or (entry.counterparty_id == batch.account_id and entry.kind in TRANSFER_KINDS
+                        and row.kind != TransactionKind.CARD_PAYMENT)):
+                entries.append(entry)
+        entries.sort(key=lambda entry: abs(entry.posted_on - row.posted_on))
+        matches[row.pk] = (entries, None, pairs)
     return matches
 
 
@@ -210,7 +237,7 @@ def commit_statement(batch_id, selections, include_summary):
             batch.snapshot = selected
     for row in rows:
         action, kind = selections.get(row.pk, ('', ''))
-        entries, exact = matches[row.pk]
+        entries, exact, pairs = matches[row.pk]
         entry = None
         if action == 'skip':
             row.outcome = StatementImportRow.Outcome.SKIPPED
@@ -224,9 +251,16 @@ def commit_statement(batch_id, selections, include_summary):
             entry.full_clean()
             entry.save()
             row.outcome = StatementImportRow.Outcome.IMPORTED
+        elif action.startswith('pair:'):
+            match = next((match for pk, match in pairs.items() if str(pk) == action[5:]), None)
+            if not match or match.keep.pk in linked:
+                raise ValidationError(f'Row {row.number} needs a valid, distinct transfer or repayment match.')
+            entry = match.save()
+            linked.add(entry.pk)
+            row.outcome = StatementImportRow.Outcome.LINKED
         elif action.startswith('link:'):
             entry = next((item for item in entries if str(item.pk) == action[5:]), None)
-            if (not entry or entry.pk in linked
+            if (not entry or entry.pk in linked or entry.pk in pairs
                     or (exact and (exact.amount_cents != row.amount_cents or exact.posted_on != row.posted_on))):
                 raise ValidationError(f'Row {row.number} needs a valid, distinct existing match. Skip a changed source record for manual review.')
             linked.add(entry.pk)

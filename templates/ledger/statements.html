@@ -3,14 +3,14 @@
 {% block content %}
 <header class="page-head">
   <div><a class="back" href="{% url 'accounts' %}">‹ Accounts</a><h1>Statements</h1><p>{{ account }}</p></div>
-  <div class="actions"><a class="button secondary" href="{% url 'promotions' account.pk %}">0% APR payoff</a><a class="button primary" href="{% url 'statement_new' account.pk %}">Add statement</a></div>
+  <div class="actions"><a class="button secondary" href="{% url 'promotions' account.pk %}">0% APR payoff</a><a class="button primary" href="{% url 'statement_new' account.pk %}?next={{ request.get_full_path|urlencode:'' }}">Add statement</a></div>
 </header>
 <div class="card-grid">
   {% for statement in page %}
   <article class="panel data-card">
     <div class="card-title">
       <h2>Closed {{ statement.closed_on|date:'M j, Y' }}</h2>
-      <a href="{% url 'statement_edit' account.pk statement.pk %}" aria-label="Edit statement closed {{ statement.closed_on|date:'M j, Y' }}">Edit</a>
+      <a href="{% url 'statement_edit' account.pk statement.pk %}?next={{ request.get_full_path|urlencode:'' }}" aria-label="Edit statement closed {{ statement.closed_on|date:'M j, Y' }}">Edit</a>
     </div>
     <p class="quiet">{{ statement.source }}{% if statement.due_on %} · Due {{ statement.due_on|date:'M j, Y' }}{% endif %}</p>
     <dl class="account-stats">
@@ -18,7 +18,7 @@
       <div><dt>Minimum payment</dt><dd>{{ statement.minimum_cents|money }}</dd></div>
       <div><dt>Issuer Interest Saving Balance</dt><dd>{{ statement.interest_saving_cents|money }}</dd></div>
     </dl>
-    {% if statement.obligation %}<p><a href="{% url 'obligation_edit' statement.obligation_id %}">{{ statement.obligation }}</a></p>{% endif %}
+    {% if statement.obligation %}<p><a href="{% url 'obligation_edit' statement.obligation_id %}?next={{ request.get_full_path|urlencode:'' }}">{{ statement.obligation }}</a></p>{% endif %}
   </article>
   {% empty %}
   <p class="empty standalone">No statements recorded for this card.</p>

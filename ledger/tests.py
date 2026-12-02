@@ -45,6 +45,74 @@ class ForecastTests(TestCase):
         return Obligation.objects.create(label=label, confirmed_cents=cents, due_on=on, billing_month=month_of(on or self.today),
                                          **{**defaults, **kwargs})
 
+    def test_overview_projects_checking_balance_after_each_deposit_without_upcoming_obligations(self):
+        self.bank.balance_as_of = self.today - timedelta(days=1)
+        self.bank.save(update_fields=['balance_as_of'])
+        other_checking = Account.objects.create(name='Other checking', kind='checking', balance_cents=5000,
+                                                balance_as_of=self.today)
+        savings = Account.objects.create(name='Synthetic savings', kind='savings', balance_cents=100000,
+                                         balance_as_of=self.today)
+        inactive = Account.objects.create(name='Inactive checking', kind='checking', active=False)
+        payroll = IncomeSchedule.objects.create(name='Synthetic payroll', account=self.bank, first_on=self.today,
+                                                net_cents=12500, participates_in_savings_transfers=True)
+        IncomeReceipt.objects.create(schedule=payroll, account=self.bank, expected_on=self.today + timedelta(days=7),
+                                     received_on=self.today, net_cents=12000)
+        SavingsTransferRule.objects.create(source=self.bank, destination=savings, percent=Decimal('10'),
+                                           starts_on=self.today)
+        Payment.objects.create(destination=self.card, funding=self.bank, amount_cents=2000, state=PaymentState.POSTED,
+                               posted_on=self.today)
+        Payment.objects.create(destination=self.card, funding=self.bank, amount_cents=3000, state=PaymentState.SCHEDULED,
+                               scheduled_on=self.today)
+        self.bill('Upcoming bill', 6000, self.today)
+        for name, offset, cents, account, active in (
+            ('Today second deposit', 0, 1500, other_checking, True),
+            ('Unpriced deposit', 1, None, savings, True),
+            ('Last day deposit', 29, 3750, savings, True),
+            ('Outside forecast', 30, 1000, savings, True),
+            ('Past expected deposit', -1, 1000, savings, True),
+            ('Paused deposit', 2, 1000, savings, False),
+            ('Inactive account deposit', 3, 1000, inactive, True),
+        ):
+            IncomeSchedule.objects.create(name=name, account=account, frequency=IncomeSchedule.ONCE,
+                                          first_on=self.today + timedelta(days=offset), net_cents=cents, active=active)
+
+        self.client.force_login(self.owner)
+        forecast_url = reverse('forecast', query={'days': 30})
+        with patch('django.utils.timezone.localdate', return_value=self.today):
+            overview = self.client.get(reverse('dashboard'))
+
+        self.assertContains(overview, 'Expected income deposits')
+        self.assertContains(overview, f'href="{forecast_url}"')
+        self.assertContains(overview, 'Synthetic payroll', count=4)
+        self.assertContains(overview, '$125.00', count=4)
+        self.assertContains(overview, 'Unpriced deposit')
+        self.assertContains(overview, 'Last day deposit')
+        self.assertContains(overview, '<div class="event-value deposit-amount">$125.00'
+                            '<small>Projected checking balance $375.00</small></div>', html=True)
+        self.assertEqual(
+            [(schedule.name, (on - self.today).days, balance)
+             for schedule, on, balance in overview.context['expected_deposits']],
+            [('Synthetic payroll', 0, 37500), ('Today second deposit', 0, 39000), ('Unpriced deposit', 1, 37750),
+             ('Synthetic payroll', 14, 50250), ('Synthetic payroll', 21, 61500), ('Synthetic payroll', 28, 72750),
+             ('Last day deposit', 29, 71500)],
+        )
+        for name in ('Outside forecast', 'Past expected deposit', 'Paused deposit', 'Inactive account deposit'):
+            self.assertNotContains(overview, name)
+
+    def test_overview_marks_checking_forecast_unavailable_with_missing_balance_or_deposit_amount(self):
+        payday = self.today + timedelta(days=1)
+        IncomeSchedule.objects.create(name='Unknown deposit', account=self.bank, first_on=self.today,
+                                      frequency=IncomeSchedule.ONCE)
+        IncomeSchedule.objects.create(name='Known deposit', account=self.bank, first_on=payday, net_cents=1000,
+                                      frequency=IncomeSchedule.ONCE)
+        self.client.force_login(self.owner)
+        with patch('django.utils.timezone.localdate', return_value=self.today):
+            self.assertContains(self.client.get(reverse('dashboard')), 'Checking forecast unavailable', count=2)
+            IncomeSchedule.objects.filter(name='Unknown deposit').update(net_cents=0)
+            self.assertContains(self.client.get(reverse('dashboard')), 'Projected checking balance $110.00')
+            Account.objects.create(name='Checking without a balance', kind='checking')
+            self.assertContains(self.client.get(reverse('dashboard')), 'Checking forecast unavailable', count=2)
+
     def test_forecast_detects_shortfall_before_deposit_and_counts_a_split_payment_once(self):
         payday = self.today + timedelta(days=3)
         IncomeSchedule.objects.create(name='Synthetic payday', account=self.bank, first_on=payday, net_cents=20000)
@@ -1176,6 +1244,8 @@ class ImportTests(TestCase):
                     db.execute('INSERT INTO ledger_importbatch VALUES (?)', [digest])
                     db.execute('CREATE TABLE ledger_reminderpreferences (lead_days INTEGER, ntfy_enabled INTEGER)')
                     db.execute('INSERT INTO ledger_reminderpreferences VALUES (5, 1)')
+                    db.execute('CREATE TABLE ledger_bankrefresh (completed_at TEXT)')
+                    db.execute("INSERT INTO ledger_bankrefresh VALUES (NULL), ('2026-11-01')")
                     db.commit()
                 archive = create_backup()
             restored_db = target / 'dueframe.sqlite3'
@@ -1188,3 +1258,4 @@ class ImportTests(TestCase):
                 self.assertEqual(db.execute('SELECT digest FROM ledger_importbatch').fetchone()[0], digest)
                 self.assertEqual(db.execute('SELECT lead_days, ntfy_enabled FROM ledger_reminderpreferences').fetchone(),
                                  (5, 0))
+                self.assertEqual(db.execute('SELECT completed_at FROM ledger_bankrefresh').fetchall(), [('2026-11-01',)])

@@ -7,7 +7,7 @@
   <form class="actions" method="post">
     {% csrf_token %}
     <button class="button account-delete-button" type="submit">Delete account</button>
-    <a class="button secondary" href="{% url 'accounts' %}?status={{ status }}">Cancel</a>
+    <a class="button secondary" href="{{ back_href }}">Cancel</a>
   </form>
 </section>
 {% endblock %}

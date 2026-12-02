@@ -32,7 +32,9 @@ class PlaidPilotTests(TestCase):
         responses = {
             '/link/token/create': {'link_token': 'link-sandbox-first', 'hosted_link_url': 'https://secure.plaid.com/hl/test',
                                    'expiration': (timezone.now() + timedelta(minutes=20)).isoformat()},
-            '/link/token/get': {'link_sessions': [{'results': {'item_add_results': [{'public_token': 'public-sandbox-first'}]}}]},
+            '/link/token/get': {'link_sessions': [{'results': {'item_add_results': [
+                {'public_token': 'public-sandbox-first', 'institution': {'name': 'Synthetic Bank'}},
+            ]}}]},
             '/item/public_token/exchange': {'access_token': 'access-sandbox-first'},
             '/accounts/get': {'accounts': [{'account_id': self.remote['id'], 'type': 'depository', 'subtype': 'checking',
                                            'name': self.remote['name'], 'mask': '1234', 'balances': {'iso_currency_code': 'USD'}}]},
@@ -51,9 +53,13 @@ class PlaidPilotTests(TestCase):
             self.assertEqual(setup['hosted_link'], {})
             self.assertContains(self.client.get(self.url), 'Open Plaid sign-in')
             self.assertRedirects(self.client.post(self.url, {'action': 'finish'}), self.url)
-            self.assertEqual(plaid.connection_file().read_text(), 'access-sandbox-first')
-            self.assertContains(self.client.post(self.url, {'action': 'accounts'}), 'ending 1234')
-            form = {'action': 'preview', 'bank': self.remote['id'], 'account': self.checking.pk, 'days': 30}
+            connection, = plaid.connections()
+            self.assertEqual((connection.name, connection.access_token), ('Synthetic Bank', 'access-sandbox-first'))
+            page = self.client.post(self.url, {'action': 'accounts', 'connection': connection.key})
+            self.assertContains(page, 'ending 1234')
+            self.assertNotContains(page, connection.access_token)
+            form = {'action': 'preview', 'connection': connection.key, 'bank': self.remote['id'],
+                    'account': self.checking.pk, 'days': 30}
             response = self.client.post(self.url, form)
             batch = StatementImport.objects.get()
             self.assertRedirects(response, reverse('statement_import_review', args=[batch.pk]))
@@ -65,10 +71,59 @@ class PlaidPilotTests(TestCase):
             self.assertRedirects(self.client.post(self.url, form), reverse('statement_import_review', args=[batch.pk]))
             commit_statement(batch.pk, {row.pk: ('add', row.kind)}, False)
             self.assertEqual(TransactionEntry.objects.count(), 1)
-            self.assertRedirects(self.client.post(self.url, {'action': 'disconnect', 'confirm_disconnect': 'yes'}), self.url)
+            self.assertRedirects(self.client.post(self.url, {'action': 'disconnect', 'connection': connection.key,
+                                                             'confirm_disconnect': 'yes'}), self.url)
             self.assertEqual(provider.call_args.args, ('/item/remove', {'access_token': 'access-sandbox-first'}))
-            self.assertFalse(plaid.connection_file().exists())
+            self.assertFalse(plaid.connections())
             self.assertEqual(TransactionEntry.objects.count(), 1)
+
+    def test_second_bank_preserves_existing_login_and_routes_each_request_to_the_selected_bank(self):
+        self.client.force_login(self.owner)
+        legacy_token = 'access-sandbox-original'
+        other_token = 'access-sandbox-additional'
+
+        def provider_response(path, data):
+            if path == '/link/token/create':
+                return {'link_token': 'link-sandbox-additional', 'hosted_link_url': 'https://secure.plaid.com/hl/test',
+                        'expiration': (timezone.now() + timedelta(minutes=20)).isoformat()}
+            if path == '/link/token/get':
+                return {'link_sessions': [{'results': {'item_add_results': [
+                    {'public_token': 'public-sandbox-additional', 'institution': {'name': 'Second Test Bank'}},
+                ]}}]}
+            if path == '/item/public_token/exchange':
+                return {'access_token': other_token}
+            if path == '/accounts/get':
+                mask = '1111' if data['access_token'] == legacy_token else '2222'
+                return {'accounts': [{'account_id': f'test-bank-{mask}', 'type': 'depository', 'subtype': 'checking',
+                                      'name': 'Checking', 'mask': mask, 'balances': {'iso_currency_code': 'USD'}}]}
+            if path == '/item/remove':
+                return {'removed': True}
+            self.fail('Unexpected provider call')
+
+        with TemporaryDirectory() as directory, self.settings(DATA_DIR=Path(directory)), \
+                patch('ledger.plaid.call', side_effect=provider_response) as provider:
+            plaid.connection_file('legacy').write_text(legacy_token, encoding='ascii')
+            self.assertContains(self.client.get(self.url), 'Add another bank')
+            self.assertRedirects(self.client.post(self.url, {'action': 'start', 'confirm_trial': 'yes'}), self.url)
+            self.assertRedirects(self.client.post(self.url, {'action': 'finish'}), self.url)
+            original, added = plaid.connections()
+            self.assertEqual((original.key, original.access_token), ('legacy', legacy_token))
+            self.assertEqual((added.name, added.access_token), ('Second Test Bank', other_token))
+            self.assertEqual(plaid.finish_link('link-sandbox-additional').key, added.key)
+            self.assertEqual(sum(args[0] == '/item/public_token/exchange' for args, _ in provider.call_args_list), 1)
+            page = self.client.post(self.url, {'action': 'accounts', 'connection': added.key})
+            self.assertContains(page, 'ending 2222')
+            self.assertNotContains(page, 'ending 1111')
+            self.assertContains(page, 'Previously connected bank')
+            self.assertEqual(provider.call_args.args, ('/accounts/get', {'access_token': other_token}))
+            page = self.client.post(self.url, {'action': 'preview', 'connection': 'legacy', 'bank': 'test-bank-2222',
+                                              'account': self.checking.pk, 'days': 30})
+            self.assertContains(page, 'Select a valid choice')
+            self.assertFalse(StatementImport.objects.exists())
+            self.assertRedirects(self.client.post(self.url, {'action': 'disconnect', 'connection': added.key,
+                                                             'confirm_disconnect': 'yes'}), self.url)
+            self.assertEqual(provider.call_args.args, ('/item/remove', {'access_token': other_token}))
+            self.assertEqual(plaid.connections(), [original])
 
     def test_overlaps_stay_in_review_and_account_cannot_be_remapped(self):
         today = timezone.localdate()

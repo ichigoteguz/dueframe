@@ -22,12 +22,12 @@
     {% for day in days %}
     <div class="calendar-day {% if day.date.month != current.month and not weekly %}other-month{% endif %} {% if day.date == today %}today{% endif %}">
       <time datetime="{{ day.date|date:'Y-m-d' }}" {% if day.date == today %}aria-current="date"{% endif %}>{{ day.date|date:'j' }}</time>
-      {% for event in day.events %}<a class="calendar-event {{ event.kind }}" href="{% url 'obligation_edit' event.item.pk %}" aria-label="{{ event.type }}, {{ event.item.label }} on {{ day.date|date:'F j' }}{% if event.remaining is not None %}, {{ event.remaining|money }} remaining{% endif %}" title="{{ event.type }} · {{ event.item.label }}"><strong>{{ event.type }}{% if event.remaining is not None %} · {{ event.remaining|money }}{% endif %}</strong><span>{{ event.item.label }}</span></a>{% endfor %}
+      {% for event in day.events %}<a class="calendar-event {{ event.kind }}" href="{% url 'obligation_edit' event.item.pk %}?next={{ request.get_full_path|urlencode:'' }}" aria-label="{{ event.type }}, {{ event.item.label }} on {{ day.date|date:'F j' }}{% if event.remaining is not None %}, {{ event.remaining|money }} remaining{% endif %}" title="{{ event.type }} · {{ event.item.label }}"><strong>{{ event.type }}{% if event.remaining is not None %} · {{ event.remaining|money }}{% endif %}</strong><span>{{ event.item.label }}</span></a>{% endfor %}
     </div>{% endfor %}
   </div>
 </section>
 <section class="panel mobile-agenda"><div class="panel-head"><h2>Events this {% if weekly %}week{% else %}month{% endif %}</h2></div><ul class="event-list">
-  {% for day in days %}{% if weekly or day.date.month == current.month %}{% for event in day.events %}<li><div class="date-chip"><span>{{ day.date|date:'M' }}</span><strong>{{ day.date|date:'j' }}</strong></div><div class="event-name"><a href="{% url 'obligation_edit' event.item.pk %}">{{ event.item.label }}</a><small>{{ event.type }}</small></div>{% if event.remaining is not None %}<span class="event-value">{{ event.remaining|money }}</span>{% endif %}</li>{% endfor %}{% endif %}{% endfor %}
+  {% for day in days %}{% if weekly or day.date.month == current.month %}{% for event in day.events %}<li><div class="date-chip"><span>{{ day.date|date:'M' }}</span><strong>{{ day.date|date:'j' }}</strong></div><div class="event-name"><a href="{% url 'obligation_edit' event.item.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ event.item.label }}</a><small>{{ event.type }}</small></div>{% if event.remaining is not None %}<span class="event-value">{{ event.remaining|money }}</span>{% endif %}</li>{% endfor %}{% endif %}{% endfor %}
   <li class="empty agenda-empty">No calendar events in this range.</li>
 </ul></section>
 {% endblock %}

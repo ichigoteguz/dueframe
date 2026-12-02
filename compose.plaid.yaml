@@ -1,12 +1,30 @@
 # Optional live-bank pilot. Use only with a Plaid account on the free Trial plan.
+x-plaid-environment: &plaid-environment
+  DUEFRAME_PLAID_MODE: trial
+  DUEFRAME_PLAID_CLIENT_ID: ${DUEFRAME_PLAID_CLIENT_ID:?Set the Plaid Trial client ID}
+  DUEFRAME_PLAID_SECRET_FILE: /run/secrets/plaid_trial
+
 services:
   web:
-    environment:
-      DUEFRAME_PLAID_MODE: trial
-      DUEFRAME_PLAID_CLIENT_ID: ${DUEFRAME_PLAID_CLIENT_ID:?Set the Plaid Trial client ID}
-      DUEFRAME_PLAID_SECRET_FILE: /run/secrets/plaid_trial
+    environment: *plaid-environment
     secrets:
       - plaid_trial
+
+  bank-refresh:
+    image: dueframe-local
+    pull_policy: never
+    command: [python, manage.py, refresh_bank_imports, --watch]
+    environment:
+      <<: *plaid-environment
+      DUEFRAME_DATA_DIR: /var/lib/dueframe
+    secrets:
+      - plaid_trial
+    volumes:
+      - app_data:/var/lib/dueframe
+    depends_on:
+      web:
+        condition: service_healthy
+    restart: unless-stopped
 
 secrets:
   plaid_trial:

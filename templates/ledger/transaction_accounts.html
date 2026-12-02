@@ -1,0 +1,11 @@
+{% if entry.kind == 'card_payment' %}
+  {% if entry.account.kind == 'credit' and not entry.payment_id %}
+    {{ entry.counterparty|default:'Unknown funding account' }} → {{ entry.account }}
+  {% else %}
+    {{ entry.account }} → {{ entry.counterparty|default:'Unknown credit card' }}
+  {% endif %}
+{% elif entry.kind == 'transfer' and entry.counterparty %}
+  {{ entry.account }} → {{ entry.counterparty }}
+{% else %}
+  {{ entry.account }}{% if entry.counterparty %}<small>{{ entry.counterparty }}</small>{% endif %}
+{% endif %}

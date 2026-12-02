@@ -5,7 +5,7 @@ from ledger.portability import restore_backup
 
 
 class Command(BaseCommand):
-    help = 'Restore a Dueframe backup while the web, backup, and reminder services are stopped.'
+    help = 'Restore a Dueframe backup while the web and background services are stopped.'
 
     def add_arguments(self, parser):
         parser.add_argument('backup')

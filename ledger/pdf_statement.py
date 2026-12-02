@@ -203,7 +203,7 @@ def transaction_cells(line, layout, closed, opened, checking, today):
 
 def transaction_kind(description, amount, checking):
     description_key = description.casefold()
-    explicit_card_payment = bool(re.search(r'\b(?:credit card payment|card payment|payment thank you|autopay payment)\b',
+    explicit_card_payment = bool(re.search(r'\b(?:(?:credit card|card|quicksilver) payment|payment thank you|autopay payment)\b',
                                            description_key))
     if checking:
         kind = 'other_income' if amount > 0 else ('card_payment' if explicit_card_payment else 'expense')

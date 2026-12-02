@@ -1,0 +1,6 @@
+<li>
+  <div class="event-name">
+    <a href="{% url 'statement_import_review' batch.pk %}">{% if status != 'pending' %}{{ batch.account }} · {% endif %}{{ batch.source }}</a>
+    <small>{{ batch.get_origin_display }} · {{ batch.created_at|date:'M j, Y, g:i a' }}</small>
+  </div>
+</li>

@@ -153,6 +153,10 @@ if (typeDialog && typeof typeDialog.showModal === 'function') {
   });
 }
 
+if (document.querySelector('[data-bank-refresh-pending]')) {
+  window.setTimeout(() => window.location.reload(), 5000);
+}
+
 if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('/sw.js').catch(() => {
     // Payment tracking stays available when the browser disables service workers.

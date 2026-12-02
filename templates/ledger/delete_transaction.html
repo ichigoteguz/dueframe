@@ -1,0 +1,14 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}Delete transaction · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Delete transaction</h1><p>{{ entry.description }} · {{ entry.posted_on|date:'M j, Y' }} · {{ entry.signed_cents|money }}</p></div></header>
+<section class="panel data-card edit-form">
+  <p>{% include 'ledger/transaction_accounts.html' %}</p>
+  <p>This permanently removes the transaction from your ledger and reports.</p>
+  <form class="actions" method="post">
+    {% csrf_token %}
+    <button class="button account-delete-button" type="submit">Delete transaction</button>
+    <a class="button secondary" href="{{ back_href }}">Cancel</a>
+  </form>
+</section>
+{% endblock %}

@@ -8,8 +8,8 @@
   <link rel="icon" href="{% static 'ledger/icon-192.png' %}">
   <link rel="manifest" href="/manifest.webmanifest">
   <script src="{% static 'ledger/theme.js' %}"></script>
-  <link rel="stylesheet" href="{% static 'ledger/app.css' %}?v=11">
-  <script defer src="{% static 'ledger/app.js' %}?v=9"></script>
+  <link rel="stylesheet" href="{% static 'ledger/app.css' %}?v=14">
+  <script defer src="{% static 'ledger/app.js' %}?v=10"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -33,7 +33,7 @@
       <div class="nav-divider"></div>
       <a href="{% url 'accounts' %}" {% if route == 'accounts' or route == 'account_new' or route == 'account_edit' or route == 'account_delete' or route == 'promotions' or route == 'promotion_new' or route == 'promotion_edit' or route == 'statements' or route == 'statement_new' or route == 'statement_edit' %}aria-current="page"{% endif %}><span aria-hidden="true">▤</span>Accounts</a>
       <a href="{% url 'definitions' %}" {% if route == 'definitions' or route == 'definition_new' or route == 'definition_edit' %}aria-current="page"{% endif %}><span aria-hidden="true">↻</span>Obligations</a>
-      <a href="{% url 'data_tools' %}" {% if route == 'data_tools' or route == 'import_review' %}aria-current="page"{% endif %}><span aria-hidden="true">⇅</span>Import &amp; export</a>
+      <a href="{% url 'data_tools' %}" {% if route == 'data_tools' or route == 'import_review' or route == 'import_history' or route == 'statement_imports' or route == 'statement_import_review' or route == 'bank_connection' %}aria-current="page"{% endif %}><span aria-hidden="true">⇅</span>Import &amp; export</a>
       <a href="{% url 'setup_guide' %}" {% if route == 'setup_guide' or route == 'setup_step' %}aria-current="page"{% endif %}><span aria-hidden="true">✓</span>Setup guide</a>
       <div class="nav-footer">
         {% include 'ledger/theme_choice.html' %}

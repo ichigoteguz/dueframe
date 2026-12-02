@@ -2,21 +2,38 @@
 {% block title %}Reconcile records · Dueframe{% endblock %}
 {% block content %}
 <header class="page-head">
-  <div><a class="back" href="{% url 'transactions' %}?month={{ current|date:'Y-m' }}">‹ Transactions</a><h1>Reconcile records</h1><p>Add from a recorded deposit or posted payment, or link a match. Linking uses the source’s posted date.</p></div>
+  <div><a class="back" href="{{ back_href }}">‹ Transactions</a><h1>Reconcile records</h1><p>Add from a recorded deposit or posted payment, or link a match. Linking uses the source’s posted date.</p></div>
 </header>
 <section class="panel">
   <div class="panel-head">{% include 'ledger/report_month.html' %}</div>
+  <div class="panel-head"><div><h2>Merge candidates</h2><p>Same amount, posted within three business days.</p></div></div>
+  {% if merge_pairs %}
+  <div class="table-scroll">
+    <table class="tracker">
+      <thead><tr><th scope="col">Transaction</th><th scope="col">Possible match</th><th scope="col">Amount</th><th scope="col">Posting gap</th><th scope="col">Action</th></tr></thead>
+      <tbody>{% for entry, other, gap in merge_pairs %}
+        <tr><th scope="row">{{ entry.description }}<div class="quiet">{{ entry.posted_on|date:'M j, Y' }} · {% include 'ledger/transaction_accounts.html' %}</div></th>
+          <td data-label="Possible match">{{ other.description }}<div class="quiet">{{ other.posted_on|date:'M j, Y' }} · {% include 'ledger/transaction_accounts.html' with entry=other %}</div></td>
+          <td data-label="Amount">{{ entry.amount_cents|money }}</td>
+          <td data-label="Posting gap">{% if gap %}{{ gap }} business day{{ gap|pluralize }}{% elif entry.posted_on == other.posted_on %}Same day{% else %}0 business days{% endif %}</td>
+          <td data-label="Action"><a href="{% url 'transaction_merge_repayment' entry.pk %}?candidate={{ other.pk }}&amp;next={{ request.get_full_path|urlencode:'' }}">Review merge</a></td>
+        </tr>
+      {% endfor %}</tbody>
+    </table>
+  </div>
+  {% else %}<p class="empty standalone">No merge candidates for this month.</p>{% endif %}
+  <div class="panel-head"><h2>Unreconciled records</h2></div>
   <div class="payment-list">
   {% for source, candidates in rows %}
     <article class="payment-item">
       <div class="card-title"><div><h2>{{ source.description }}</h2><p>{{ source.posted_on|date:'M j, Y' }} · {{ source.account }}</p></div><div class="payment-total"><strong>{{ source.cents|money }}</strong><span class="status neutral">{{ source.type|capfirst }}</span></div></div>
       {% if candidates %}
-      <form method="post" class="payment-update" action="{% url 'transaction_link' source.type source.record.pk %}">
+      <form method="post" class="payment-update" action="{% url 'transaction_link' source.type source.record.pk %}?next={{ request.get_full_path|urlencode:'' }}">
         {% csrf_token %}
-        <label>Matching transaction <select name="entry" required><option value="">Choose an entry</option>{% for entry in candidates %}<option value="{{ entry.pk }}">{{ entry.description }} · {{ entry.posted_on|date:'M j' }} · {{ entry.type_label }}</option>{% endfor %}</select></label>
+        <label>Matching transaction <select name="entry" required><option value="">Choose an entry</option>{% for entry in candidates %}<option value="{{ entry.pk }}">{{ entry.description }} · {{ entry.posted_on|date:'M j' }} · {{ entry.account }} · {{ entry.type_label }}</option>{% endfor %}</select></label>
         <button class="button primary compact" type="submit">Link transaction</button>
       </form>
-      {% else %}<a class="button secondary compact" href="{% url 'transaction_from_source' source.type source.record.pk %}">Add from record</a>{% endif %}
+      {% else %}<a class="button secondary compact" href="{% url 'transaction_from_source' source.type source.record.pk %}?next={{ request.get_full_path|urlencode:'' }}">Add from record</a>{% endif %}
     </article>
   {% empty %}<p class="empty standalone">No unreconciled records for this month.</p>{% endfor %}
   </div>

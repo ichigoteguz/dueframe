@@ -9,11 +9,11 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 from django.utils.dateparse import parse_datetime
-from django.views.decorators.http import require_http_methods
+from django.views.decorators.http import require_http_methods, require_POST
 
 from . import plaid
-from .models import Account, BankAccountMapping
-from .statement_imports import PDF_ACCOUNT_KINDS, digest_values
+from .models import Account, BankAccountMapping, BankRefresh
+from .statement_imports import PDF_ACCOUNT_KINDS
 
 
 _connection_change = threading.Lock()
@@ -42,46 +42,63 @@ def pending_link(request):
 
 
 @login_required
+@require_POST
+def queue_bank_refresh(request):
+    try:
+        if not plaid.configured() or not plaid.connections():
+            raise ValidationError('Connect a bank before starting a refresh.')
+        BankRefresh.objects.get_or_create(mode=settings.PLAID_MODE, completed_at=None)
+    except ValidationError as problem:
+        messages.error(request, problem.messages[0])
+    return redirect('import_history')
+
+
+@login_required
 @require_http_methods(['GET', 'POST'])
 def bank_connection(request):
     enabled = plaid.configured()
     action = request.POST.get('action')
     link = pending_link(request) if enabled else None
-    access = None
+    connections = []
+    selected_key = request.POST.get('connection')
     form = None
     mappings = []
     error = None
     try:
         if enabled:
-            access = plaid.access_token()
+            connections = plaid.connections()
         if enabled and request.method == 'POST':
             if action in ('start', 'finish', 'disconnect'):
                 with _connection_change:
-                    access = plaid.access_token()
-                    if action == 'start' and not access and request.POST.get('confirm_trial') == 'yes':
+                    if action == 'start' and request.POST.get('confirm_trial') == 'yes':
                         if not link:
                             owner = salted_hmac('dueframe-plaid-owner', str(request.user.pk)).hexdigest()
                             request.session['plaid_link'] = plaid.start_link(owner)
-                    elif action == 'finish' and not access and link:
-                        plaid.finish_link(link['token'])
+                    elif action == 'finish' and link:
+                        connection = plaid.finish_link(link['token'])
                         request.session.pop('plaid_link', None)
-                        messages.success(request, 'Bank connected. Load accounts to preview posted activity.')
-                    elif action == 'disconnect' and access and request.POST.get('confirm_disconnect') == 'yes':
-                        plaid.disconnect(access)
-                        request.session.pop('plaid_link', None)
-                        messages.success(request, 'Bank access disconnected. Reviewed imports remain in Dueframe.')
+                        messages.success(request, f'{connection.name} connected. Load accounts to preview posted activity.')
+                    elif action == 'disconnect' and selected_key and request.POST.get('confirm_disconnect') == 'yes':
+                        connection = plaid.read_connection(selected_key)
+                        if connection is None:
+                            raise ValidationError('This bank connection has already been removed.')
+                        plaid.disconnect(connection)
+                        messages.success(request, f'{connection.name} disconnected. Reviewed imports remain in Dueframe.')
                     else:
                         raise ValidationError('Confirm the requested action and try again.')
                 return redirect('bank_connection')
-            if action in ('accounts', 'preview') and access:
-                banks = plaid.bank_accounts(access)
+            if action in ('accounts', 'preview', 'match'):
+                connection = next((item for item in connections if item.key == selected_key), None)
+                if connection is None:
+                    raise ValidationError('Choose a saved bank connection.')
+                banks = plaid.bank_accounts(connection.access_token)
                 local = {row.fingerprint: row.account for row in BankAccountMapping.objects.select_related('account')}
-                mappings = [(bank, local.get(digest_values('plaid', plaid.environment(), bank['id']))) for bank in banks]
+                mappings = [(bank, local.get(plaid.account_fingerprint(bank))) for bank in banks]
                 if banks:
-                    form = BankPreviewForm(request.POST if action == 'preview' else None, banks=banks, initial={'days': 30})
+                    form = BankPreviewForm(request.POST if action != 'accounts' else None, banks=banks, initial={'days': 30})
                 else:
                     messages.info(request, 'Plaid returned no supported USD checking, savings, or credit-card accounts.')
-                if action == 'preview' and form and form.is_valid():
+                if action in ('preview', 'match') and form and form.is_valid():
                     selected = next(bank for bank in banks if bank['id'] == form.cleaned_data['bank'])
                     account = form.cleaned_data['account']
                     existing = next(match for bank, match in mappings if bank['id'] == selected['id'])
@@ -89,13 +106,19 @@ def bank_connection(request):
                         raise ValidationError('Choose the Dueframe account already mapped to this bank account.')
                     if account.kind != selected['kind']:
                         raise ValidationError('Choose a Dueframe account of the same type as the bank account.')
-                    rows = plaid.posted_transactions(access, selected, form.cleaned_data['days'])
+                    if action == 'match':
+                        plaid.save_account_match(selected, account)
+                        messages.success(request, 'Account matched. Use Refresh all connections to queue its activity.')
+                        return redirect('bank_connection')
+                    rows = plaid.posted_transactions(connection.access_token, selected, form.cleaned_data['days'])
                     if batch := plaid.stage_preview(selected, account, rows):
                         return redirect('statement_import_review', pk=batch.pk)
                     messages.info(request, 'There are no new posted transactions to review in this range.')
     except ValidationError as problem:
         error = problem.messages[0]
     return render(request, 'ledger/bank_connection.html', {
-        'enabled': enabled, 'connected': bool(access), 'link': link, 'form': form,
+        'enabled': enabled, 'connections': [(item.key, item.name) for item in connections],
+        'selected_key': selected_key, 'link': link, 'form': form,
+        'refresh': BankRefresh.objects.filter(mode=settings.PLAID_MODE).first() if enabled else None,
         'mappings': mappings, 'error': error, 'sandbox': settings.PLAID_MODE == 'sandbox',
     })

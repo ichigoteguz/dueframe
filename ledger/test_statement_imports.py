@@ -4,7 +4,7 @@ import sqlite3
 import tempfile
 import zipfile
 from contextlib import closing
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 from unittest.mock import patch
 
@@ -16,9 +16,11 @@ from django.urls import reverse
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
-from .models import Account, AccountKind, BalanceSnapshot, CardStatement, StatementImport, TransactionEntry, TransactionKind
+from .models import (Account, AccountKind, BalanceSnapshot, CardStatement, StatementImport, StatementImportRow,
+                     TransactionEntry, TransactionKind)
+from .pdf_statement import transaction_kind
 from .portability import create_backup, restore_backup
-from .statement_imports import extract_pdf, pdf_path
+from .statement_imports import commit_statement, digest_values, extract_pdf, pdf_path, stage_records
 
 
 def sample_pdf(*pages):
@@ -145,6 +147,84 @@ class StatementImportTests(TestCase):
             self.card.refresh_from_db()
             self.assertEqual(self.card.balance_cents, None)
 
+    def stage_bank_row(self, account, row, batch_number):
+        batch = stage_records(account, StatementImport.Origin.BANK, 'Synthetic bank', digest_values(batch_number),
+                              [row], namespace='synthetic-bank')
+        return batch, batch.rows.get()
+
+    def test_card_repayment_import_pairs_in_either_order(self):
+        card_record = {'posted_on': '2026-10-09', 'amount_cents': 58668, 'external_id': 'synthetic-card-payment',
+                       'description': 'Quicksilver payment', 'kind': transaction_kind('Quicksilver payment', -58668, False)}
+        bank_record = {**card_record, 'posted_on': '2026-10-07', 'external_id': 'synthetic-funding-payment',
+                       'description': 'Synthetic transfer debit', 'kind': TransactionKind.EXPENSE}
+        sources = [(self.card, card_record), (self.bank, bank_record)]
+        for index, ((first_account, first_record), (second_account, second_record)) in enumerate((sources, sources[::-1])):
+            with self.subTest(first=first_account.name):
+                first, item = self.stage_bank_row(first_account, first_record, (index, 'first'))
+                commit_statement(first.pk, {item.pk: ('add', item.kind)}, False)
+                entry = TransactionEntry.objects.get()
+                second, other = self.stage_bank_row(second_account, second_record, (index, 'second'))
+                url = reverse('statement_import_review', args=[second.pk])
+                self.assertContains(self.client.get(url), 'Possible repayment match')
+                self.assertContains(self.client.get(url), f'value="pair:{entry.pk}"')
+                self.assertRedirects(self.client.post(url, {'reviewed': 'yes', f'action-{other.pk}': f'pair:{entry.pk}'}), url)
+                self.assertEqual(TransactionEntry.objects.count(), 1)
+                entry.refresh_from_db()
+                self.assertEqual((entry.account, entry.counterparty, entry.kind, entry.posted_on),
+                                 (self.bank, self.card, TransactionKind.CARD_PAYMENT, date(2026, 10, 7)))
+                self.assertEqual(entry.imports.count(), 2)
+                repeat, same_id = self.stage_bank_row(first_account, {**first_record, 'description': 'Updated label'},
+                                                      (index, 'repeat'))
+                commit_statement(repeat.pk, {same_id.pk: (f'link:{entry.pk}', same_id.kind)}, False)
+                self.assertEqual(entry.imports.count(), 3)
+                StatementImport.objects.all().delete()
+                entry.delete()
+
+    def test_merge_keeps_import_sources_and_deleting_blocks_the_same_identity(self):
+        today = date(2026, 10, 9)
+        record = {'posted_on': today.isoformat(), 'amount_cents': 58668,
+                  'external_id': 'synthetic-payment', 'description': 'Quicksilver payment',
+                  'kind': TransactionKind.CARD_PAYMENT}
+        first, funding = self.stage_bank_row(self.bank, record, 'funding')
+        commit_statement(first.pk, {funding.pk: ('add', funding.kind)}, False)
+        second, card = self.stage_bank_row(self.card, {**record, 'posted_on': (today + timedelta(days=1)).isoformat()}, 'card')
+        commit_statement(second.pk, {card.pk: ('distinct', card.kind)}, False)
+        funding.refresh_from_db()
+        card.refresh_from_db()
+        self.client.post(reverse('transaction_merge_repayment', args=[card.transaction_id]), {'entry': funding.transaction_id})
+        card.refresh_from_db()
+        self.assertEqual(card.transaction_id, funding.transaction_id)
+        self.client.post(reverse('transaction_delete', args=[funding.transaction_id]))
+        self.assertFalse(TransactionEntry.objects.exists())
+        self.assertSetEqual(set(StatementImportRow.objects.values_list('transaction_id', flat=True)), {None})
+        self.assertContains(self.client.get(reverse('statement_import_review', args=[second.pk])), 'Transaction deleted')
+        retry, row = self.stage_bank_row(self.bank, {**record, 'description': 'Updated label'}, 'retry')
+        url = reverse('statement_import_review', args=[retry.pk])
+        self.assertContains(self.client.get(url), 'Transaction deleted')
+        self.assertContains(self.client.post(url, {'reviewed': 'yes', f'action-{row.pk}': 'distinct'}), 'cannot be added again')
+        self.assertFalse(TransactionEntry.objects.exists())
+
+    def test_import_review_lists_a_transfer_match_across_a_weekend(self):
+        savings = Account.objects.create(name='Synthetic savings', kind=AccountKind.SAVINGS)
+        funding = TransactionEntry.objects.create(account=self.bank, counterparty=savings, posted_on=date(2026, 10, 23),
+                                                  description='Transfer to savings', amount_cents=3010,
+                                                  kind=TransactionKind.TRANSFER)
+        deposit = {'posted_on': '2026-10-28', 'amount_cents': 3010, 'external_id': 'savings-credit',
+                   'description': 'Transfer received', 'kind': TransactionKind.OTHER_INCOME}
+        batch, row = self.stage_bank_row(savings, deposit, 'within-window')
+        url = reverse('statement_import_review', args=[batch.pk])
+        response = self.client.get(url)
+        self.assertContains(response, 'Possible transfer match')
+        self.assertContains(response, '3 business days')
+        self.assertContains(response, f'Merge as {self.bank} → {savings}')
+        outside, _ = self.stage_bank_row(savings, {**deposit, 'posted_on': '2026-10-29', 'external_id': 'later-credit'},
+                                         'outside-window')
+        self.assertNotContains(self.client.get(reverse('statement_import_review', args=[outside.pk])), 'Possible transfer match')
+        self.assertRedirects(self.client.post(url, {'reviewed': 'yes', f'action-{row.pk}': f'pair:{funding.pk}'}), url)
+        self.assertEqual(TransactionEntry.objects.get().pk, funding.pk)
+        row.refresh_from_db()
+        self.assertEqual(row.transaction_id, funding.pk)
+
     def test_scan_and_unknown_layout_do_not_create_records(self):
         self.assertContains(self.upload(self.card, sample_pdf([])), 'no selectable text')
         self.assertContains(self.upload(self.bank, sample_pdf(['unrelated text'])), 'layout is unsupported')
@@ -208,9 +288,10 @@ class StatementImportTests(TestCase):
             self.assertContains(self.client.get(review), 'Expense › Groceries')
             delete = reverse('statement_import_delete', args=[batch.pk])
             self.assertContains(self.client.get(delete), 'Transactions and balances already saved')
-            self.assertRedirects(self.client.post(delete), self.path)
-            self.assertNotContains(self.client.get(self.path), review)
-            self.assertContains(self.client.get(self.path + '?status=deleted'), review)
+            history = reverse('import_history')
+            self.assertRedirects(self.client.post(delete), history)
+            self.assertNotContains(self.client.get(history), review)
+            self.assertContains(self.client.get(history + '?status=deleted'), review)
             self.assertContains(self.client.get(review), 'Restore statement import')
             self.assertEqual(TransactionEntry.objects.get().type_label, 'Expense › Groceries')
             self.assertEqual(self.client.get(reverse('statement_import_download', args=[batch.pk])).status_code, 404)

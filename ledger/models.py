@@ -873,3 +873,15 @@ class ReminderPreferences(models.Model):
 class BankAccountMapping(models.Model):
     fingerprint = models.CharField(max_length=64, unique=True)
     account = models.ForeignKey(Account, on_delete=models.PROTECT)
+
+
+class BankRefresh(models.Model):
+    mode = models.CharField(max_length=8)
+    requested_at = models.DateTimeField(auto_now_add=True)
+    completed_at = models.DateTimeField(null=True, blank=True)
+    result = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        ordering = ['-pk']
+        constraints = [models.UniqueConstraint(fields=['mode'], condition=Q(completed_at__isnull=True),
+                                              name='one_pending_refresh_per_bank_mode')]

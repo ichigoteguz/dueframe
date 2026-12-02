@@ -208,6 +208,8 @@ def restore_backup(path):
                                          (timezone.now().isoformat(sep=' '),))
                     if restored.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ledger_reminderpreferences'").fetchone():
                         restored.execute('UPDATE ledger_reminderpreferences SET ntfy_enabled = 0')
+                    if restored.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ledger_bankrefresh'").fetchone():
+                        restored.execute('DELETE FROM ledger_bankrefresh WHERE completed_at IS NULL')
                     restored.commit()
         except (zipfile.BadZipFile, sqlite3.Error, KeyError, ValueError, OSError) as error:
             raise ValidationError('Unable to read or validate this Dueframe backup.') from error

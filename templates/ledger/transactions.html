@@ -1,30 +1,38 @@
 {% extends 'ledger/base.html' %}{% load ledger_display %}
 {% block title %}Transactions · Dueframe{% endblock %}
 {% block content %}
+{% with return_query=request.get_full_path|urlencode:'' %}
 <header class="page-head">
   <div><h1>Transactions</h1><p>Track posted purchases, deposits, transfers, and repayments.</p></div>
   <div class="actions">
-    <a class="button secondary" href="{% url 'transaction_types' %}">Transaction types</a>
-    <a class="button secondary" href="{% url 'classification' %}">Categories &amp; rules</a>
-    <a class="button secondary" href="{% url 'reconciliation' %}?month={{ current|date:'Y-m' }}">Reconcile records</a>
-    <a class="button primary" href="{% url 'transaction_new' %}?month={{ current|date:'Y-m' }}">Add transaction</a>
+    <a class="button secondary" href="{% url 'transaction_types' %}?next={{ return_query }}">Transaction types</a>
+    <a class="button secondary" href="{% url 'classification' %}?next={{ return_query }}">Categories &amp; rules</a>
+    <a class="button secondary" href="{% url 'reconciliation' %}?month={{ current|date:'Y-m' }}&amp;next={{ return_query }}">Reconcile records</a>
+    <a class="button primary" href="{% url 'transaction_new' %}?month={{ current|date:'Y-m' }}&amp;next={{ return_query }}">Add transaction</a>
   </div>
 </header>
-<section class="panel">
+<section class="panel transactions-panel">
   <div class="panel-head">{% include 'ledger/report_month.html' %}</div>
   <form method="get" class="filters">
     <input name="month" type="hidden" value="{{ current|date:'Y-m' }}">
-    <label>Type <select name="kind"><option value="">All types</option>{% for key, label in kinds %}<option value="{{ key }}" {% if kind == key %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label>
-    <button class="button secondary" type="submit">Apply</button>
+    <details class="type-filter">
+      <summary class="button secondary">{% if selected %}{{ selected|length }} type{{ selected|length|pluralize }} selected{% else %}All types{% endif %}</summary>
+      <div class="type-filter-menu">
+        <fieldset><legend>Transaction types</legend>
+          <div class="type-filter-options">{% for item in kinds %}<label class="check-label"><input type="checkbox" name="kind" value="{{ item.value }}" {% if item.value in selected %}checked{% endif %}>{{ item.label }}</label>{% endfor %}</div>
+        </fieldset>
+        <div class="actions"><button class="button primary compact" type="submit">Apply</button>{% if selected %}<a href="?month={{ current|date:'Y-m' }}">Clear types</a>{% endif %}</div>
+      </div>
+    </details>
   </form>
   <div class="table-scroll">
     <table class="tracker">
       <thead><tr><th scope="col">Description</th><th scope="col">Posted</th><th scope="col">Account</th><th scope="col">Type</th><th scope="col">Amount</th><th scope="col">Record</th></tr></thead>
       <tbody>{% for entry in page %}
         <tr>
-          <th scope="row"><a href="{% url 'transaction_edit' entry.pk %}">{{ entry.description }}</a></th>
+          <th scope="row"><a href="{% url 'transaction_edit' entry.pk %}?next={{ return_query }}">{{ entry.description }}</a></th>
           <td data-label="Posted">{{ entry.posted_on|date:'M j' }}</td>
-          <td data-label="Account">{{ entry.account }}{% if entry.counterparty %}<small>{{ entry.counterparty }}</small>{% endif %}</td>
+          <td data-label="Account">{% include 'ledger/transaction_accounts.html' %}</td>
           <td data-label="Type">{{ entry.type_label }}{% if entry.category %}<small>{{ entry.category }}</small>{% endif %}</td>
           <td data-label="Amount">{{ entry.signed_cents|money }}</td>
           <td data-label="Record">
@@ -32,9 +40,11 @@
               {% if entry.reconciliation_current %}<span class="status green">Reconciled</span>
               {% else %}
                 <span class="status amber">Source changed</span>
-                <form method="post" action="{% url 'transaction_unlink' entry.pk %}">{% csrf_token %}<button class="button secondary compact" type="submit">Keep as manual</button></form>
+                <form method="post" action="{% url 'transaction_unlink' entry.pk %}?next={{ return_query }}">{% csrf_token %}<button class="button secondary compact" type="submit">Keep as manual</button></form>
               {% endif %}
             {% else %}<span class="status neutral">Manual</span>{% endif %}
+            {% if entry.kind == 'card_payment' or entry.kind == 'transfer' %}<small><a href="{% url 'transaction_merge_repayment' entry.pk %}?next={{ return_query }}">{% if entry.kind == 'card_payment' %}Merge repayment{% else %}Merge transfer{% endif %}</a></small>{% endif %}
+            <small><a href="{% url 'transaction_delete' entry.pk %}?next={{ return_query }}">Delete transaction</a></small>
           </td>
         </tr>
       {% empty %}<tr><td colspan="6" class="empty">No transactions match this month and type.</td></tr>{% endfor %}</tbody>
@@ -42,10 +52,11 @@
   </div>
   {% if page.has_other_pages %}
   <nav class="pagination" aria-label="Transaction pages">
-    {% if page.has_previous %}<a href="?month={{ current|date:'Y-m' }}&amp;kind={{ kind|default:''|urlencode }}&amp;page={{ page.previous_page_number }}">‹ Previous</a>{% endif %}
+    {% if page.has_previous %}<a href="?month={{ current|date:'Y-m' }}{{ month_query }}&amp;page={{ page.previous_page_number }}">‹ Previous</a>{% endif %}
     <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
-    {% if page.has_next %}<a href="?month={{ current|date:'Y-m' }}&amp;kind={{ kind|default:''|urlencode }}&amp;page={{ page.next_page_number }}">Next ›</a>{% endif %}
+    {% if page.has_next %}<a href="?month={{ current|date:'Y-m' }}{{ month_query }}&amp;page={{ page.next_page_number }}">Next ›</a>{% endif %}
   </nav>
   {% endif %}
 </section>
+{% endwith %}
 {% endblock %}

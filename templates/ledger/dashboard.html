@@ -18,14 +18,34 @@
 </section>
 <div class="dashboard-grid">
   <section class="panel"><div class="panel-head"><div><h2>Upcoming obligations</h2><p>Due in the next 30 days</p></div><a href="{% url 'calendar' %}">View calendar <span aria-hidden="true">↗</span></a></div>
-    <ul class="event-list">{% for item, state in upcoming %}<li><div class="date-chip"><span>{{ item.due_on|date:'M' }}</span><strong>{{ item.due_on|date:'j' }}</strong></div><div class="event-name"><a href="{% url 'obligation_edit' item.pk %}">{{ item.label }}</a><small>{{ item.get_route_display }}{% if state.uses_interest_target %} · Interest-avoidance{% endif %}</small></div><span class="event-value">{% if state.remaining is None %}Unknown{% else %}{{ state.remaining|money }}{% endif %}</span></li>{% empty %}<li class="empty">No open obligations due in this range.</li>{% endfor %}</ul>
+    <ul class="event-list">{% for item, state in upcoming %}<li><div class="date-chip"><span>{{ item.due_on|date:'M' }}</span><strong>{{ item.due_on|date:'j' }}</strong></div><div class="event-name"><a href="{% url 'obligation_edit' item.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ item.label }}</a><small>{{ item.get_route_display }}{% if state.uses_interest_target %} · Interest-avoidance{% endif %}</small></div><span class="event-value">{% if state.remaining is None %}Unknown{% else %}{{ state.remaining|money }}{% endif %}</span></li>{% empty %}<li class="empty">No open obligations due in this range.</li>{% endfor %}</ul>
+  </section>
+  <section class="panel">
+    <div class="panel-head">
+      <div><h2>Expected income deposits</h2><p>Next 30 days · Excludes upcoming obligations</p></div>
+      <a href="{% url 'forecast' %}?days=30">View forecast <span aria-hidden="true">↗</span></a>
+    </div>
+    <ul class="event-list">
+      {% for schedule, on, checking_balance in expected_deposits %}
+      <li>
+        <div class="event-name">
+          <strong>{{ schedule }}</strong>
+          <small>{% if forloop.first %}Next deposit · {% endif %}{{ on|date:'M j' }} · {{ schedule.account }}</small>
+        </div>
+        <div class="event-value deposit-amount">
+          {% if schedule.net_cents is None %}Unknown{% else %}{{ schedule.net_cents|money }}{% endif %}
+          <small>{% if checking_balance is None %}Checking forecast unavailable{% else %}Projected checking balance {{ checking_balance|money }}{% endif %}</small>
+        </div>
+      </li>
+      {% empty %}<li class="empty">No expected deposits in the next 30 days.</li>{% endfor %}
+    </ul>
   </section>
   <section class="panel"><div class="panel-head"><div><h2>Statement closings</h2><p>Next 14 days</p></div></div>
-    <ul class="event-list">{% for item in closing %}<li><div class="date-chip blue"><span>{{ item.closes_on|date:'M' }}</span><strong>{{ item.closes_on|date:'j' }}</strong></div><div class="event-name"><a href="{% url 'obligation_edit' item.pk %}">{{ item.label }}</a><small>{{ item.account }}</small></div></li>{% empty %}<li class="empty">No statement closings in this range.</li>{% endfor %}</ul>
+    <ul class="event-list">{% for item in closing %}<li><div class="date-chip blue"><span>{{ item.closes_on|date:'M' }}</span><strong>{{ item.closes_on|date:'j' }}</strong></div><div class="event-name"><a href="{% url 'obligation_edit' item.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ item.label }}</a><small>{{ item.account }}</small></div></li>{% empty %}<li class="empty">No statement closings in this range.</li>{% endfor %}</ul>
   </section>
-  <section class="panel"><div class="panel-head"><h2>Overdue</h2></div><ul class="event-list">{% for item, state in overdue %}<li><div class="event-name"><a href="{% url 'obligation_edit' item.pk %}">{{ item.label }}</a><small>Due {{ item.due_on|date:'M j, Y' }}{% if state.uses_interest_target %} · Interest-avoidance{% endif %}</small></div>{% if state.remaining is not None %}<span class="event-value">{{ state.remaining|money }}</span>{% endif %}<span class="status red">{{ state.label }}</span></li>{% empty %}<li class="empty">No overdue obligations.</li>{% endfor %}</ul></section>
+  <section class="panel"><div class="panel-head"><h2>Overdue</h2></div><ul class="event-list">{% for item, state in overdue %}<li><div class="event-name"><a href="{% url 'obligation_edit' item.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ item.label }}</a><small>Due {{ item.due_on|date:'M j, Y' }}{% if state.uses_interest_target %} · Interest-avoidance{% endif %}</small></div>{% if state.remaining is not None %}<span class="event-value">{{ state.remaining|money }}</span>{% endif %}<span class="status red">{{ state.label }}</span></li>{% empty %}<li class="empty">No overdue obligations.</li>{% endfor %}</ul></section>
   <section class="panel"><div class="panel-head"><h2>Scheduled and processing</h2><a href="{% url 'payments' %}">History <span aria-hidden="true">↗</span></a></div><ul class="event-list">{% for payment in pending %}<li><div class="event-name"><a href="{% url 'payments' %}?state={{ payment.state }}">{{ payment.destination }}</a><small>{{ payment.get_state_display }}</small></div><span>{{ payment.amount_cents|money }}</span></li>{% empty %}<li class="empty">No scheduled or processing payments.</li>{% endfor %}</ul></section>
-  <section class="panel"><div class="panel-head"><h2>Needs review this month</h2></div><ul class="event-list">{% for item, state in needs_amount %}<li><div class="event-name"><a href="{% url 'obligation_edit' item.pk %}">{{ item.label }}</a><small>{% if item.source_unverified %}Imported amount{% elif state.target is None %}Amount unknown{% else %}Due date unknown{% endif %}</small></div></li>{% empty %}<li class="empty">No open entries need review this month.</li>{% endfor %}</ul></section>
+  <section class="panel"><div class="panel-head"><h2>Needs review this month</h2></div><ul class="event-list">{% for item, state in needs_amount %}<li><div class="event-name"><a href="{% url 'obligation_edit' item.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ item.label }}</a><small>{% if item.source_unverified %}Imported amount{% elif state.target is None %}Amount unknown{% else %}Due date unknown{% endif %}</small></div></li>{% empty %}<li class="empty">No open entries need review this month.</li>{% endfor %}</ul></section>
 </div>
 {% include 'ledger/totals.html' %}
 {% endblock %}

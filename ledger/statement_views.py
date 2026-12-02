@@ -1,4 +1,5 @@
 from django import forms
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
@@ -10,7 +11,9 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from .models import Account, StatementImport
+from . import plaid
+from .card_repayments import posting_gap
+from .models import Account, BankRefresh, StatementImport, TransactionKind
 from .statement_imports import (MAX_PDF_BYTES, PDF_ACCOUNT_KINDS, SUMMARY_LABELS, commit_statement, match_candidates,
                                pdf_path, stage_pdf, statement_summary)
 from .transaction_types import TransactionTypeForm, available_types
@@ -31,10 +34,28 @@ def statement_imports(request):
             return redirect('statement_import_review', pk=batch.pk)
         except ValidationError as error:
             form.add_error(None, error)
-    deleted = request.GET.get('status') == 'deleted'
-    batches = StatementImport.objects.filter(deleted_at__isnull=not deleted).select_related('account')
+    if request.method == 'GET' and request.GET.get('status') == 'deleted':
+        return redirect(f'{reverse("import_history")}?status=deleted')
+    return render(request, 'ledger/statement_imports.html', {'form': form})
+
+
+@login_required
+@require_safe
+def import_history(request):
+    status = request.GET.get('status')
+    if status not in ('reviewed', 'deleted'):
+        status = 'pending'
+    batches = StatementImport.objects.filter(deleted_at__isnull=status != 'deleted').select_related('account')
+    if status != 'deleted':
+        batches = batches.filter(committed_at__isnull=status == 'pending')
+    if status == 'pending':
+        batches = batches.order_by('account__name', 'account_id', '-id')
     page = Paginator(batches, 25).get_page(request.GET.get('page'))
-    return render(request, 'ledger/statement_imports.html', {'form': form, 'page': page, 'deleted': deleted})
+    bank_enabled = plaid.configured()
+    refresh = BankRefresh.objects.filter(mode=settings.PLAID_MODE).first() if bank_enabled else None
+    return render(request, 'ledger/import_history.html', {
+        'status': status, 'page': page, 'refresh': refresh, 'bank_enabled': bank_enabled,
+    })
 
 
 @login_required
@@ -61,7 +82,12 @@ def review_statement_import(request, pk):
     summary = [(label, batch.summary.get(key), key.endswith('_cents')) for key, label in SUMMARY_LABELS.items()]
     draft, existing = statement_summary(batch)
     summary_kind = 'statement' if batch.account.kind == 'credit' else 'balance snapshot'
-    items = [(row, *matches.get(row.pk, ([], None)), *selections[row.pk]) for row in rows]
+    items = []
+    for row in rows:
+        candidates, exact, pairs = matches.get(row.pk, ([], None, {}))
+        items.append((row, [(entry, posting_gap(row.posted_on, entry.posted_on), pairs.get(entry.pk)) for entry in candidates],
+                      exact, bool(pairs), any(match.kind == TransactionKind.CARD_PAYMENT for match in pairs.values()),
+                      *selections[row.pk]))
     return render(request, 'ledger/statement_import_review.html', {
         'batch': batch, 'items': items, 'errors': errors, 'kinds': available_types(), 'summary': summary,
         'type_form': TransactionTypeForm(prefix='new-type') if not batch.committed_at else None,
@@ -79,7 +105,7 @@ def delete_statement_import(request, pk):
         batch.deleted_at = timezone.now()
         batch.save(update_fields=['deleted_at'])
         messages.success(request, 'Statement moved to Deleted imports.')
-        return redirect('statement_imports')
+        return redirect('import_history')
     return render(request, 'ledger/delete_statement_import.html', {'batch': batch})
 
 

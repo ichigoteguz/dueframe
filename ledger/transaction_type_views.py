@@ -8,6 +8,7 @@ from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from .models import ArchivedTransactionKind, TransactionKind, TransactionType
+from .navigation import return_location
 from .transaction_types import TransactionTypeForm, available_types, resolve_type
 
 
@@ -21,7 +22,8 @@ def transaction_types(request):
         item['removed'] = item['value'] in removed
         if item['value'].startswith('custom:'):
             item['custom_id'] = item['value'].removeprefix('custom:')
-    return render(request, 'ledger/transaction_types.html', {'choices': choices})
+    return render(request, 'ledger/transaction_types.html', {'choices': choices,
+                  'back_href': return_location(request, reverse('transactions'))})
 
 
 @login_required
@@ -32,17 +34,18 @@ def edit_type(request, pk=None):
     json_request = request.method == 'POST' and request.headers.get('Accept') == 'application/json'
     form = TransactionTypeForm(request.POST if request.method == 'POST' else None, instance=item,
                                prefix='new-type' if json_request else None)
+    back = return_location(request, reverse('transaction_types'))
     if request.method == 'POST' and form.is_valid():
         form.save()
         if json_request:
             return JsonResponse({'value': f'custom:{item.pk}', 'options': available_types(),
                                  'parents': TransactionTypeForm().fields['parent_choice'].choices})
         messages.success(request, 'Transaction type saved.')
-        return redirect('transaction_types')
+        return redirect(back)
     if json_request:
         return JsonResponse({'errors': [str(error) for errors in form.errors.values() for error in errors]}, status=400)
     return render(request, 'ledger/form.html', {'form': form, 'title': 'Edit transaction type' if pk else 'Add type or subtype',
-                                                'back_href': reverse('transaction_types')})
+                                                'back_href': back})
 
 
 @login_required
@@ -64,4 +67,4 @@ def change_type_visibility(request):
     else:
         ArchivedTransactionKind.objects.filter(kind=kind).delete()
     messages.success(request, 'Transaction type removed from entry menus.' if action == 'remove' else 'Transaction type restored.')
-    return redirect('transaction_types')
+    return redirect(return_location(request, reverse('transaction_types')))

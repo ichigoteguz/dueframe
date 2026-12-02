@@ -2,7 +2,7 @@
 {% block title %}Review statement import · Dueframe{% endblock %}
 {% block content %}
 <header class="page-head">
-  <div><a class="back" href="{% url 'statement_imports' %}">‹ Statement imports</a><h1>{% if batch.origin == 'bank' %}{% if batch.committed_at %}Reviewed bank import{% else %}Review bank import{% endif %}{% elif batch.committed_at %}Reviewed statement{% else %}Review statement import{% endif %}</h1><p>{{ batch.account }} · {{ batch.source }}</p></div>
+  <div><a class="back" href="{% url 'import_history' %}{% if batch.committed_at %}?status=reviewed{% endif %}">‹ Import History</a><h1>{% if batch.origin == 'bank' %}{% if batch.committed_at %}Reviewed bank import{% else %}Review bank import{% endif %}{% elif batch.committed_at %}Reviewed statement{% else %}Review statement import{% endif %}</h1><p>{{ batch.account }} · {{ batch.source }}</p></div>
   <div class="actions">{% if has_pdf %}<a class="button secondary" href="{% url 'statement_import_download' batch.pk %}">Download original PDF</a>{% endif %}<a class="button secondary" href="{% url 'statement_import_delete' batch.pk %}">Delete statement import</a></div>
 </header>
 {% for error in errors %}<p class="notice" role="alert">{{ error }}</p>{% endfor %}
@@ -27,18 +27,26 @@
   <div class="table-scroll">
     <table class="tracker">
       <thead><tr><th scope="col">Description</th><th scope="col">Posted</th><th scope="col">Amount</th><th scope="col">Type</th><th scope="col">Action</th></tr></thead>
-      <tbody>{% for row, matches, exact, action, selected_kind in items %}
+      <tbody>{% for row, matches, exact, pairs, card_pair, action, selected_kind in items %}
         <tr><th scope="row">{{ row.description }}{% if row.page %}<small>Page {{ row.page }}</small>{% endif %}</th>
           <td data-label="Posted">{{ row.posted_on|date:'M j, Y' }}</td><td data-label="Amount">{{ row.amount_cents|money }}</td>
           <td data-label="Type">{% if batch.committed_at %}{% if row.transaction %}{{ row.transaction.type_label }}{% else %}{{ row.get_kind_display }}{% endif %}{% else %}<select data-transaction-type name="kind-{{ row.pk }}" aria-label="Type for row {{ row.number }}"><option value="">Choose a type</option>{% for item in kinds %}<option value="{{ item.value }}" {% if selected_kind == item.value %}selected{% endif %}>{{ item.label }}</option>{% endfor %}</select>{% endif %}</td>
           <td data-label="Action">
-            {% if batch.committed_at %}{{ row.get_outcome_display }}{% if row.transaction %} · <a href="{% url 'transaction_edit' row.transaction_id %}">Open transaction</a>{% endif %}
+            {% if batch.committed_at %}{{ row.get_outcome_display }}{% if row.transaction %} · <a href="{% url 'transaction_edit' row.transaction_id %}?next={{ request.get_full_path|urlencode:'' }}">Open transaction</a>{% elif row.outcome == 'imported' or row.outcome == 'linked' %} · Transaction deleted{% endif %}
             {% else %}
-              {% if exact %}<span class="status amber">Source ID already recorded</span>{% if batch.origin == 'bank' and exact.amount_cents != row.amount_cents or batch.origin == 'bank' and exact.posted_on != row.posted_on %}<small>Compare the changed date or amount with the saved transaction.</small>{% endif %}{% elif matches %}<span class="status amber">Possible overlap</span>{% endif %}
+              {% if exact %}<span class="status amber">{% if exact.transaction_id %}Source ID already recorded{% else %}Transaction deleted{% endif %}</span>{% if exact.transaction_id %}{% if exact.amount_cents != row.amount_cents or exact.posted_on != row.posted_on %}<small>Compare the changed date or amount with the original import.</small>{% endif %}{% endif %}
+              {% elif matches %}
+              <span class="status amber">{% if card_pair %}Possible repayment match{% elif pairs %}Possible transfer match{% else %}Possible overlap{% endif %}</span>
+              <ul class="import-matches">{% for entry, gap, pair in matches %}<li>{{ entry.description }} · {{ entry.posted_on|date:'M j, Y' }} · {{ entry.account }} · {% if entry.posted_on == row.posted_on %}Same day{% else %}{{ gap }} business day{{ gap|pluralize }}{% endif %}{% if pair %}<small>Merge as {{ pair.funding }} → {{ pair.destination }}</small>{% endif %}</li>{% endfor %}</ul>
+              {% endif %}
               <select name="action-{{ row.pk }}" required aria-label="Action for row {{ row.number }}">
                 {% if matches %}<option value="">Choose an action</option>{% endif %}
                 {% if not exact %}{% if matches %}<option value="distinct" {% if action == 'distinct' %}selected{% endif %}>Import as distinct</option>{% else %}<option value="add" {% if action == 'add' %}selected{% endif %}>Import transaction</option>{% endif %}{% endif %}
-                {% for entry in matches %}{% with target=entry.pk|stringformat:'s' %}<option value="link:{{ entry.pk }}" {% if action == 'link:'|add:target %}selected{% endif %}>Link {{ entry.description }} · {{ entry.posted_on|date:'M j' }} · {{ entry.account }}</option>{% endwith %}{% endfor %}
+                {% for entry, gap, pair in matches %}{% with target=entry.pk|stringformat:'s' %}
+                  {% if pair %}<option value="pair:{{ entry.pk }}" {% if action == 'pair:'|add:target %}selected{% endif %}>Pair with
+                  {% else %}<option value="link:{{ entry.pk }}" {% if action == 'link:'|add:target %}selected{% endif %}>Link{% endif %}
+                    {{ entry.description }} · {{ entry.posted_on|date:'M j' }} · {{ entry.account }}{% if entry.counterparty %} → {{ entry.counterparty }}{% endif %}</option>
+                {% endwith %}{% endfor %}
                 <option value="skip" {% if action == 'skip' %}selected{% endif %}>Skip row</option>
               </select>
             {% endif %}

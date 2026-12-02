@@ -5,8 +5,9 @@ from decimal import Decimal, ROUND_HALF_UP
 
 from django.db.models import Q
 
+from .card_repayments import repayment_pair
 from .models import (INFLOW_KINDS, SPENDING_KINDS, Account, AccountKind, ArchivedTransactionKind, ClassificationRule,
-                     DebtKind, IncomeReceipt, Payment, TransactionKind)
+                     DebtKind, IncomeReceipt, Payment, TransactionEntry, TransactionKind)
 from .services import month_of, shift_month
 
 
@@ -65,6 +66,18 @@ def transaction_match_key(entry):
 def reconciliation_days(entry):
     rule = matching_rule(entry.account, entry.description)
     return rule.reconciliation_days if rule else 0
+
+
+def matches_transaction_source(entry, source):
+    if source.kind == TransactionKind.CARD_PAYMENT:
+        funding = TransactionEntry(account=source.account, counterparty_id=source.record.destination_id,
+                                   kind=source.kind, posted_on=source.posted_on, amount_cents=source.cents)
+        if repayment_pair(funding, entry):
+            return True
+        if entry.counterparty_id and entry.counterparty_id != source.record.destination_id:
+            return False
+    return (transaction_match_key(entry) == source.match_key
+            and abs((source.posted_on - entry.posted_on).days) <= reconciliation_days(entry))
 
 
 def monthly_history(entries, first, last):

@@ -1,6 +1,7 @@
 from collections import defaultdict
 from dataclasses import dataclass
 from datetime import date, timedelta
+from itertools import groupby
 
 from django.db.models import Q
 from django.urls import reverse
@@ -59,28 +60,10 @@ def active_savings_transfers():
                                              destination__active=True, destination__kind=AccountKind.SAVINGS)
 
 
-def cash_forecast(today, end):
-    accounts = list(Account.objects.filter(active=True, kind__in=CASH_ACCOUNT_KINDS))
+def opening_cash_balances(accounts, today):
     snapshots = {account.pk: account.balance_as_of for account in accounts
                  if account.balance_cents is not None and account.balance_as_of and account.balance_as_of <= today}
     opening = {account.pk: account.balance_cents for account in accounts if account.pk in snapshots}
-    flows = {account.pk: [] for account in accounts}
-    issues = defaultdict(list)
-    transfers = {rule.source_id: rule for rule in active_savings_transfers().filter(starts_on__lte=end)
-                 .select_related('source', 'destination')}
-    for schedule, on in upcoming_income(today, end):
-        href = reverse('income_receive', args=[schedule.pk, on.isoformat()])
-        flows[schedule.account_id].append(CashFlow(on, schedule.name, schedule.net_cents, href, income=True,
-                                                   estimated=True))
-        rule = transfers.get(schedule.account_id)
-        if schedule.participates_in_savings_transfers and rule and on >= rule.starts_on:
-            amount = percentage_cents(schedule.net_cents, rule.percent)
-            if amount != 0:
-                link = reverse('savings_transfer_edit', args=[rule.pk])
-                debit = -amount if amount is not None else None
-                flows[rule.source_id].append(CashFlow(on, f'To {rule.destination}', debit, link, transfer=True))
-                flows[rule.destination_id].append(CashFlow(on, f'From {rule.source}', amount, link, transfer=True))
-
     if snapshots:
         oldest = min(snapshots.values())
         receipts = IncomeReceipt.objects.filter(received_on__gt=oldest, received_on__lte=today).filter(
@@ -99,6 +82,66 @@ def cash_forecast(today, end):
                                               posted_on__gt=oldest, posted_on__lte=today):
             if payment.posted_on > snapshots[payment.funding_id]:
                 opening[payment.funding_id] -= payment.amount_cents
+    return opening
+
+
+def expected_savings_transfers(deposits, end):
+    rules = {rule.source_id: rule for rule in active_savings_transfers().filter(starts_on__lte=end)
+             .select_related('source', 'destination')}
+    transfers = {}
+    for schedule, on in deposits:
+        rule = rules.get(schedule.account_id)
+        if schedule.participates_in_savings_transfers and rule and on >= rule.starts_on:
+            amount = percentage_cents(schedule.net_cents, rule.percent)
+            if amount != 0:
+                transfers[schedule.pk, on] = (rule, amount)
+    return transfers
+
+
+def checking_deposit_forecast(today, end):
+    deposits = upcoming_income(today, end)
+    if not deposits:
+        return []
+    checking = list(Account.objects.filter(active=True, kind=AccountKind.CHECKING))
+    opening = opening_cash_balances(checking, today)
+    if not opening or len(opening) != len(checking):
+        return [(schedule, on, None) for schedule, on in deposits]
+
+    balance = sum(opening.values())
+    transfers = expected_savings_transfers(deposits, end)
+    rows = []
+    for _, same_day in groupby(deposits, key=lambda deposit: deposit[1]):
+        savings_cents = 0
+        for schedule, on in same_day:
+            if balance is not None and schedule.account.kind == AccountKind.CHECKING:
+                if schedule.net_cents is None:
+                    balance = None
+                else:
+                    balance += schedule.net_cents
+                    if transfer := transfers.get((schedule.pk, on)):
+                        savings_cents += transfer[1]
+            rows.append((schedule, on, balance))
+        # The forecast applies automatic savings transfers after that day's deposits.
+        if balance is not None:
+            balance -= savings_cents
+    return rows
+
+
+def cash_forecast(today, end):
+    accounts = list(Account.objects.filter(active=True, kind__in=CASH_ACCOUNT_KINDS))
+    opening = opening_cash_balances(accounts, today)
+    flows = {account.pk: [] for account in accounts}
+    issues = defaultdict(list)
+    deposits = upcoming_income(today, end)
+    for schedule, on in deposits:
+        href = reverse('income_receive', args=[schedule.pk, on.isoformat()])
+        flows[schedule.account_id].append(CashFlow(on, schedule.name, schedule.net_cents, href, income=True,
+                                                   estimated=True))
+    for (_, on), (rule, amount) in expected_savings_transfers(deposits, end).items():
+        link = reverse('savings_transfer_edit', args=[rule.pk])
+        debit = -amount if amount is not None else None
+        flows[rule.source_id].append(CashFlow(on, f'To {rule.destination}', debit, link, transfer=True))
+        flows[rule.destination_id].append(CashFlow(on, f'From {rule.source}', amount, link, transfer=True))
 
     # Count each actual payment once, then forecast only any uncovered obligation amount.
     pending_by_obligation = defaultdict(int)
