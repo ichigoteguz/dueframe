@@ -1,0 +1,14 @@
+{% extends 'demo/base.html' %}{% load ledger_display %}
+{% block content %}
+<div class="dashboard-grid">
+  {% for account, upcoming in accounts %}
+  <section class="panel data-card">
+    <div class="card-title"><div><h2>{{ account.name }}</h2><p>{{ account.get_kind_display }}</p></div></div>
+    <dl class="account-stats">
+      {% if account.balance_as_of %}<div><dt>Balance as of {{ account.balance_as_of|date:'M j' }}</dt><dd>{{ account.balance_cents|money }}</dd></div>{% endif %}
+      {% if upcoming %}<div><dt>Next due · {{ upcoming.due_on|date:'M j' }}</dt><dd>{{ upcoming.remaining|money }}</dd></div>{% endif %}
+    </dl>
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}

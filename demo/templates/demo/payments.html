@@ -1,0 +1,12 @@
+{% extends 'demo/base.html' %}{% load ledger_display %}
+{% block content %}
+<section class="panel payment-list" aria-label="Sample payments">
+  {% for payment in page %}
+  <article class="payment-item">
+    <div class="card-title"><div><h2>{{ payment.destination }}</h2><p>From {{ payment.funding }}</p></div><div class="payment-total"><strong>{{ payment.amount_cents|money }}</strong><span class="status {% if payment.state == 'posted' %}green{% elif payment.state == 'processing' or payment.state == 'scheduled' %}blue{% else %}neutral{% endif %}">{{ payment.get_state_display }}</span></div></div>
+    <dl class="payment-dates"><div><dt>Scheduled</dt><dd>{{ payment.scheduled_on|date:'M j, Y'|default:'—' }}</dd></div><div><dt>Initiated</dt><dd>{{ payment.initiated_on|date:'M j, Y'|default:'—' }}</dd></div><div><dt>Posted</dt><dd>{{ payment.posted_on|date:'M j, Y'|default:'—' }}</dd></div></dl>
+    <ul class="allocation-list">{% for allocation in payment.allocations.all %}<li>{{ allocation.obligation }} <span>{{ allocation.amount_cents|money }}</span></li>{% endfor %}</ul>
+  </article>
+  {% empty %}<p class="empty standalone">No sample payments match this status.</p>{% endfor %}
+</section>
+{% endblock %}

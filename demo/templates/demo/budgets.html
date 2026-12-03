@@ -1,0 +1,26 @@
+{% extends 'demo/base.html' %}{% load ledger_display %}
+{% block content %}
+<div class="cash-flow-panels">
+  <section class="panel">
+    <div class="panel-head"><h2>{{ current|date:'F Y' }} spending</h2></div>
+    <div class="data-card"><dl class="account-stats">
+      <div><dt>Net spending</dt><dd>{{ summary.spending|money }}</dd></div><div><dt>Earned income</dt><dd>{{ summary.earned|money }}</dd></div><div><dt>Credit card repayments</dt><dd>{{ summary.card_payments|money }}</dd></div>
+    </dl></div>
+    <div class="table-scroll"><table class="tracker">
+      <thead><tr><th scope="col">Category</th><th scope="col">Budget</th><th scope="col">Net spent</th><th scope="col">Remaining</th></tr></thead>
+      <tbody>{% for category, budget, spent, remaining in rows %}<tr><th scope="row">{{ category }}</th><td data-label="Budget">{{ budget.limit_cents|money }}</td><td data-label="Net spent">{{ spent|money }}</td><td data-label="Remaining"{% if remaining < 0 %} class="warning-text"{% endif %}>{{ remaining|money }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Six-month history</h2></div>
+    <div class="table-scroll"><table>
+      <thead><tr><th scope="col">Month</th><th scope="col">Net spending</th><th scope="col">Earned income</th><th scope="col">Credit card repayments</th></tr></thead>
+      <tbody>{% for month, totals in history %}<tr><th scope="row">{{ month|date:'M Y' }}</th><td>{{ totals.spending|money }}</td><td>{{ totals.earned|money }}</td><td>{{ totals.card_payments|money }}</td></tr>{% endfor %}</tbody>
+    </table></div>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Balance snapshots</h2></div>
+    <ul class="event-list">{% for snapshot in snapshots %}<li><div class="event-name"><strong>{{ snapshot.account }}</strong><small>{{ snapshot.as_of|date:'M j, Y' }}</small></div><span class="event-value">{{ snapshot.balance_cents|money }}</span></li>{% endfor %}</ul>
+  </section>
+</div>
+{% endblock %}

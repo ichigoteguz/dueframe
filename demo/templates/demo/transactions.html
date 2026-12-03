@@ -1,0 +1,12 @@
+{% extends 'demo/base.html' %}{% load ledger_display %}
+{% block content %}
+<section class="panel tracker-panel">
+  <div class="panel-head"><h2>{{ current|date:'F Y' }} transactions</h2></div>
+  {% if page %}<div class="table-scroll"><table class="tracker">
+    <thead><tr><th scope="col">Description</th><th scope="col">Posted</th><th scope="col">Account</th><th scope="col">Type</th><th scope="col">Category</th><th scope="col">Amount</th></tr></thead>
+    <tbody>{% for entry in page %}<tr>
+      <th scope="row">{{ entry.description }}</th><td data-label="Posted">{{ entry.posted_on|date:'M j' }}</td><td data-label="Account">{{ entry.account }}{% if entry.counterparty %} → {{ entry.counterparty }}{% endif %}</td><td data-label="Type">{{ entry.get_kind_display }}</td><td data-label="Category">{{ entry.category|default:'—' }}</td><td data-label="Amount">{{ entry.signed_cents|money }}</td>
+    </tr>{% endfor %}</tbody>
+  </table></div>{% else %}<p class="empty standalone">No transactions match this filter.</p>{% endif %}
+</section>
+{% endblock %}

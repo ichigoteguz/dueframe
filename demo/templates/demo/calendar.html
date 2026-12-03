@@ -1,0 +1,23 @@
+{% extends 'demo/base.html' %}{% load ledger_display %}
+{% block content %}
+<section class="panel calendar-panel">
+  <div class="panel-head"><h2>{{ current|date:'F Y' }}</h2></div>
+  <div class="calendar-grid">
+    <div class="day-heading">Mon</div><div class="day-heading">Tue</div><div class="day-heading">Wed</div><div class="day-heading">Thu</div><div class="day-heading">Fri</div><div class="day-heading">Sat</div><div class="day-heading">Sun</div>
+    {% for day in days %}
+    <div class="calendar-day{% if day.date.month != current.month %} other-month{% endif %}{% if day.date == today %} today{% endif %}">
+      <time datetime="{{ day.date|date:'Y-m-d' }}"{% if day.date == today %} aria-current="date"{% endif %}>{{ day.date|date:'j' }}</time>
+      {% for event in day.events %}<div class="calendar-event {{ event.kind }}"><strong>{{ event.type }}{% if event.remaining is not None %} · {{ event.remaining|money }}{% endif %}</strong><span>{{ event.item.label }}</span></div>{% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+</section>
+<section class="panel mobile-agenda">
+  <div class="panel-head"><h2>Events in {{ current|date:'F' }}</h2></div>
+  <ul class="event-list">
+  {% for day in days %}{% if day.date.month == current.month %}{% for event in day.events %}
+    <li><div class="date-chip"><span>{{ day.date|date:'M' }}</span><strong>{{ day.date|date:'j' }}</strong></div><div class="event-name"><strong>{{ event.item.label }}</strong><small>{{ event.type }}</small></div>{% if event.remaining is not None %}<span class="event-value">{{ event.remaining|money }}</span>{% endif %}</li>
+  {% endfor %}{% endif %}{% endfor %}
+  </ul>
+</section>
+{% endblock %}

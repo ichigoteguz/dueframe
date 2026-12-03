@@ -1,0 +1,33 @@
+{% extends 'demo/base.html' %}
+{% block introduction %}<p>Imports are disabled in this demo. The workflows below are available in a self-hosted Dueframe installation.</p>{% endblock %}
+{% block content %}
+<div class="dashboard-grid data-grid">
+  <section class="panel data-card">
+    <h2>Bank connections with Plaid</h2>
+    <p>Configure your own Plaid Trial credentials on the Dueframe server. In Bank connections, approve read-only access through Plaid, then match a checking, savings, or credit card account to the corresponding Dueframe account. Preview posted activity and check for overlaps in Import History before saving.</p>
+    <p>Automated tests use mocked Plaid provider responses to cover account linking, transaction previews, review, and duplicate prevention.</p>
+    <p><a href="https://github.com/ichigoteguz/dueframe#connect-a-bank-with-the-free-plaid-trial">Plaid setup instructions</a></p>
+  </section>
+  <section class="panel data-card">
+    <h2>PDF statements</h2>
+    <p>Choose the matching account and upload the original downloaded, text-based PDF. Dueframe runs the parser locally. Compare the extracted activity, balances, and possible overlaps with the statement before saving.</p>
+    <p><strong>Capital One is the only institution tested for PDF imports so far.</strong> Capital One 360 checking and savings sections can be reviewed separately from a combined statement. Automated tests also exercise generic checking and credit card layouts using synthetic PDFs. Other institutions’ layouts may need parser changes.</p>
+    <p><a href="https://github.com/ichigoteguz/dueframe#import-downloaded-pdf-statements">PDF import instructions</a></p>
+  </section>
+  <section class="panel data-card">
+    <h2>Agent-submitted records</h2>
+    <p>Grant an MCP agent permission to submit records for specific accounts. Submissions appear in Import History for the owner to review. Automated tests cover submitting fictional records for review and matching repeat submissions to their original source.</p>
+    <p><a href="https://github.com/ichigoteguz/dueframe#connect-an-ai-agent">Agent setup instructions</a></p>
+  </section>
+  <section class="panel data-card">
+    <h2>Dueframe JSON and backups</h2>
+    <p>Export records from a self-hosted instance as JSON or CSV. Restore a Dueframe JSON export into an empty installation. A full ZIP backup can also restore archived source files. Automated tests cover JSON round trips and backup restores with fictional data.</p>
+    <p><a href="https://github.com/ichigoteguz/dueframe#backups-exports-and-upgrades">Backup and restore instructions</a></p>
+  </section>
+  <section class="panel data-card">
+    <h2>Archived workbooks</h2>
+    <p>Migrated installations can open Archived workbook history to see source cells and earlier import results. Automated tests verify read-only access to synthetic archived workbooks.</p>
+    <p><a href="https://github.com/ichigoteguz/dueframe#review-archived-workbook-records">Workbook review instructions</a></p>
+  </section>
+</div>
+{% endblock %}

@@ -1,0 +1,36 @@
+{% extends 'demo/base.html' %}{% load ledger_display %}
+{% block content %}
+<section class="metrics" aria-label="Monthly overview">
+  <article class="metric feature"><p>Cash to pay</p><strong>{{ cash_to_pay|money }}</strong><span>{{ current|date:'F' }} bills and card payments</span></article>
+  <article class="metric"><p>Monthly completion</p><strong>{{ done }}<small> / {{ monthly_count }}</small></strong><progress max="100" value="{{ progress }}" aria-label="Monthly completion"></progress></article>
+  <article class="metric"><p>Amounts to review</p><strong>{{ open_unknown }}</strong><span>Unknown or unverified this month</span></article>
+  <article class="metric"><p>Overdue obligations</p><strong>{{ overdue_count }}</strong><span>Across billing months</span></article>
+</section>
+<div class="dashboard-grid">
+  <section class="panel">
+    <div class="panel-head"><div><h2>Upcoming obligations</h2><p>Due in the next 30 days</p></div><a href="{{ calendar }}">View calendar</a></div>
+    <ul class="event-list">{% for item, state in upcoming %}
+      <li><div class="date-chip"><span>{{ item.due_on|date:'M' }}</span><strong>{{ item.due_on|date:'j' }}</strong></div><div class="event-name"><strong>{{ item.label }}</strong><small>{{ item.get_route_display }}</small></div><span class="event-value">{{ state.remaining|money }}</span></li>
+    {% empty %}<li class="empty">No open obligations due in this range.</li>{% endfor %}</ul>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><div><h2>Expected income deposits</h2><p>Next 30 days · Excludes upcoming obligations</p></div><a href="{{ forecast }}">View forecast</a></div>
+    <ul class="event-list">{% for schedule, on, balance in expected_deposits %}
+      <li><div class="event-name"><strong>{{ schedule }}</strong><small>{{ on|date:'M j' }} · {{ schedule.account }}</small></div><div class="event-value deposit-amount">{{ schedule.net_cents|money }}<small>Projected checking balance {{ balance|money }}</small></div></li>
+    {% empty %}<li class="empty">No expected deposits in this range.</li>{% endfor %}</ul>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Scheduled and processing</h2><a href="{{ payments }}">Payment history</a></div>
+    <ul class="event-list">{% for payment in pending %}
+      <li><div class="event-name"><strong>{{ payment.destination }}</strong><small>{{ payment.get_state_display }}</small></div><span class="event-value">{{ payment.amount_cents|money }}</span></li>
+    {% empty %}<li class="empty">No scheduled or processing payments.</li>{% endfor %}</ul>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Overdue</h2><a href="{{ tracker }}">Monthly tracker</a></div>
+    <ul class="event-list">{% for item, state in overdue %}
+      <li><div class="event-name"><strong>{{ item.label }}</strong><small>Due {{ item.due_on|date:'M j, Y' }}</small></div><span class="event-value">{{ state.remaining|money }}</span></li>
+    {% empty %}<li class="empty">No overdue obligations.</li>{% endfor %}</ul>
+  </section>
+</div>
+{% include 'ledger/totals.html' %}
+{% endblock %}

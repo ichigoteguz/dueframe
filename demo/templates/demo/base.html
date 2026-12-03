@@ -1,0 +1,43 @@
+{% load static %}<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#142b27">
+  <title>{{ title }} · Dueframe demo</title>
+  <link rel="icon" href="{{ assets }}/icon-192.png">
+  <script src="{{ assets }}/theme.js"></script>
+  <link rel="stylesheet" href="{{ assets }}/app.css">
+  <script defer src="{{ assets }}/menu.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<div class="layout">
+  <aside class="sidebar">
+    <a class="brand" href="{{ home }}"><img src="{{ assets }}/icon-192.png" alt="" width="36" height="36">Dueframe</a>
+    <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="navigation" hidden>Menu</button>
+    <nav id="navigation" aria-label="Main navigation">
+      {% for key, label, icon, href in navigation %}
+      <a href="{{ href }}" {% if key == section %}aria-current="page"{% endif %}><span aria-hidden="true">{{ icon }}</span>{{ label }}</a>
+      {% endfor %}
+      <div class="nav-footer">{% include 'ledger/theme_choice.html' %}</div>
+    </nav>
+  </aside>
+  <main id="main" class="main">
+    <header class="page-head"><div>
+      <p class="kicker">Read-only demo · Fictional data as of {{ sample_date|date:'M j, Y' }}</p>
+      <h1>{{ title }}</h1>
+      {% block introduction %}{% endblock %}
+    </div></header>
+    {% for group in demo_filters %}
+    <nav class="actions account-filters" aria-label="{{ group.label }}">
+      {% for link in group.links %}
+      <a class="button {% if link.active %}primary{% else %}secondary{% endif %}" href="{{ link.url }}"{% if link.active %} aria-current="true"{% endif %}>{{ link.label }}</a>
+      {% endfor %}
+    </nav>
+    {% endfor %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+</body>
+</html>

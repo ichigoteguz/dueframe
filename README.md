@@ -45,6 +45,20 @@ Open [the demo](http://localhost:8044/) and sign in as `review` with the passwor
 
 Use **Appearance** in the sidebar or sign-in screen to select System, Light, or Dark. Dueframe remembers the choice in that browser.
 
+### GitHub Pages demo
+
+The Pages demo is a read-only workspace with two months of fictional records. Browse the tracker, calendar, payment history, forecasts, accounts, transactions, and budgets without signing in. **Import & export** explains the self-hosted import workflows and their test coverage. The demo build creates its own temporary database and publishes static pages and assets.
+
+With the development dependencies installed, build into a new directory and preview the site under `/dueframe/`:
+
+```powershell
+python -m demo.build .local/pages/dueframe
+python -m demo.verify .local/pages/dueframe
+python -m http.server 8768 --bind 127.0.0.1 --directory .local/pages
+```
+
+Open [the static preview](http://localhost:8768/dueframe/). For another build, choose a fresh output directory. To publish on GitHub, set **Settings → Pages → Source** to **GitHub Actions**, then run the **Dueframe demo** workflow on `main` with **Publish the verified demo to GitHub Pages** selected.
+
 ## Review archived workbook records
 
 If your installation has an archived workbook, **Import & export → Archived workbook history** shows saved source cells and import results. `Paid` appears as historical completion with an unknown amount and posting date. Numeric tracker entries stay unverified until you confirm them. Blanks stay unresolved until classified. Full backups include the archived file.

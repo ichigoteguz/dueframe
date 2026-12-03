@@ -1,0 +1,26 @@
+{% extends 'demo/base.html' %}{% load ledger_display %}
+{% block introduction %}<p>{{ today|date:'M j, Y' }} through {{ end|date:'M j, Y' }}</p>{% endblock %}
+{% block content %}
+<div class="cash-flow-panels">
+  {% if unassigned %}<section class="panel data-card"><h2>Unassigned cash outflows</h2><ul class="allocation-list">{% for label, reason, href in unassigned %}<li>{{ label }} <span>{{ reason }}</span></li>{% endfor %}</ul></section>{% endif %}
+  {% for report in reports %}
+  <section class="panel">
+    <div class="panel-head"><div><h2>{{ report.account }}</h2>{% if report.account.balance_as_of %}<p>Balance recorded {{ report.account.balance_as_of|date:'M j, Y' }}</p>{% endif %}</div></div>
+    <div class="data-card">
+      <dl class="account-stats">
+        <div><dt>Starting balance</dt><dd>{{ report.opening|money }}</dd></div><div><dt>Projected ending balance</dt><dd>{{ report.closing|money }}</dd></div>
+        <div><dt>Known expected income</dt><dd>{{ report.income|money }}</dd></div><div><dt>Known cash outflows</dt><dd>{{ report.expenses|money }}</dd></div>
+      </dl>
+      {% if report.shortfall %}<p class="notice"><span class="status red">Projected shortfall</span> <strong>{{ report.shortfall.1|money }}</strong> on {{ report.shortfall.0|date:'M j, Y' }}.</p>{% endif %}
+      {% if report.unknown %}<p class="notice">{{ report.unknown }} expected item{{ report.unknown|pluralize }} with an unknown amount. These amounts are excluded from the running balance.</p>{% endif %}
+    </div>
+    {% if report.rows %}<div class="table-scroll"><table>
+      <thead><tr><th scope="col">Date</th><th scope="col">Activity</th><th scope="col">Amount</th><th scope="col">Before deposit</th><th scope="col">Balance after</th></tr></thead>
+      <tbody>{% for flow, before, after in report.rows %}
+        <tr><td>{{ flow.on|date:'M j' }}</td><th scope="row">{{ flow.label }}{% if flow.income %} <span class="status blue">Expected deposit</span>{% elif flow.estimated %} <span class="status neutral">Estimate</span>{% endif %}</th><td>{{ flow.cents|money }}</td><td>{% if flow.income %}{{ before|money }}{% else %}—{% endif %}</td><td>{{ after|money }}</td></tr>
+      {% endfor %}</tbody>
+    </table></div>{% else %}<p class="empty standalone">No dated activity in this window.</p>{% endif %}
+  </section>
+  {% endfor %}
+</div>
+{% endblock %}
