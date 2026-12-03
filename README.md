@@ -47,7 +47,7 @@ Use **Appearance** in the sidebar or sign-in screen to select System, Light, or 
 
 ### GitHub Pages demo
 
-The Pages demo is a read-only workspace with two months of fictional records. Browse the tracker, calendar, payment history, forecasts, accounts, transactions, and budgets without signing in. **Import & export** explains the self-hosted import workflows and their test coverage. The demo build creates its own temporary database and publishes static pages and assets.
+The Pages demo is a read-only workspace with two months of fictional records. Browse the tracker, calendar, payment history, forecasts, accounts, transactions, and budgets without signing in. **Import & export** explains the self-hosted import workflows and their test coverage. The demo build creates its own temporary database and publishes static pages and assets. [Open the public Dueframe demo](https://ichigoteguz.github.io/dueframe/)
 
 With the development dependencies installed, build into a new directory and preview the site under `/dueframe/`:
 
