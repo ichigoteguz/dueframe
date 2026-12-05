@@ -1,0 +1,150 @@
+name: Dueframe Windows installer
+
+on:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      operation:
+        description: Prepare the image for private testing, or publish after the private tests pass
+        type: choice
+        required: true
+        options: [prepare-image, publish-release]
+      version:
+        description: Release tag for publish-release (for example, v0.1.0)
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dueframe-windows-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows-check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Compile and check the wizard
+        shell: pwsh
+        run: ./installer/Build.ps1 -Image ('ghcr.io/ichigoteguz/dueframe@sha256:' + ('0' * 64))
+
+  prepare-image:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.operation == 'prepare-image'
+    needs: windows-check
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.13'
+          cache: pip
+      - run: python -m pip install -r requirements.txt
+      - run: DUEFRAME_DATA_DIR="$RUNNER_TEMP/dueframe-tests" python manage.py test
+      - name: Publish the image for this commit
+        env:
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          image="ghcr.io/ichigoteguz/dueframe:git-$GITHUB_SHA"
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          if ! docker buildx imagetools inspect "$image" > /dev/null 2>&1; then
+            docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "org.opencontainers.image.revision=$GITHUB_SHA" --tag "$image" .
+            docker push "$image"
+          fi
+          docker logout ghcr.io
+      - name: Record the image and next test step
+        run: |
+          printf 'Image tag for this revision: `ghcr.io/ichigoteguz/dueframe:git-%s`\n\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Set the package to Public on first use, then follow the private test instructions in `installer/RELEASE.md`.\n' >> "$GITHUB_STEP_SUMMARY"
+
+  verify-image:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.operation == 'publish-release'
+    needs: windows-check
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.reference.outputs.image }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Pull with a fresh Docker configuration
+        id: reference
+        env:
+          RELEASE_TAG: ${{ inputs.version }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo 'Enter a tag such as v0.1.0.'; exit 1; }
+          export DOCKER_CONFIG="$(mktemp -d)"
+          source="ghcr.io/ichigoteguz/dueframe:git-$GITHUB_SHA"
+          docker pull "$source"
+          test "$(docker image inspect "$source" --format '{{index .Config.Labels "org.opencontainers.image.revision"}}')" = "$GITHUB_SHA"
+          image="$(docker image inspect "$source" --format '{{index .RepoDigests 0}}')"
+          [[ "$image" =~ ^ghcr\.io/ichigoteguz/dueframe@sha256:[0-9a-f]{64}$ ]]
+          printf 'image=%s\n' "$image" >> "$GITHUB_OUTPUT"
+      - name: Test HTTPS startup and backup restore on the public image
+        env:
+          DUEFRAME_TEST_IMAGE: ${{ steps.reference.outputs.image }}
+        run: python installer/smoke.py
+
+  package:
+    needs: verify-image
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Build the wizard and manual Docker bundle
+        shell: pwsh
+        env:
+          DUEFRAME_RELEASE_IMAGE: ${{ needs.verify-image.outputs.image }}
+        run: |
+          ./installer/Build.ps1 -Image $env:DUEFRAME_RELEASE_IMAGE -OutputDirectory release
+          New-Item -ItemType Directory -Path manual/deploy | Out-Null
+          Copy-Item compose.managed.yaml manual
+          Copy-Item deploy/Caddyfile manual/deploy
+          Set-Content manual/image.txt $env:DUEFRAME_RELEASE_IMAGE -Encoding ascii
+          Compress-Archive -Path manual/* -DestinationPath release/Dueframe-Docker.zip
+          $hash = (Get-FileHash release/Dueframe-Docker.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          Add-Content release/SHA256SUMS.txt "$hash  Dueframe-Docker.zip" -Encoding ascii
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dueframe-release
+          path: release/
+          retention-days: 2
+
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: dueframe-release
+          path: release
+      - name: Publish the exact tested source revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.version }}
+        run: |
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)" = "$GITHUB_SHA"
+          fi
+          cat > "$RUNNER_TEMP/dueframe-release.md" <<'EOF'
+          Download **Dueframe-Setup.exe** on Windows 11 x64. This build is unsigned, so Windows may warn or block it. The **Dueframe-Docker.zip** bundle and [manual setup guide](https://github.com/ichigoteguz/dueframe/blob/main/docs/install-windows.md#install-with-docker-if-the-wizard-is-blocked) provide another way to install.
+
+          [Read the Windows installation guide](https://github.com/ichigoteguz/dueframe/blob/main/docs/install-windows.md) for setup, restoring a backup, and optional phone access. `SHA256SUMS.txt` lists both download checksums.
+
+          Developed with OpenAI Codex
+          EOF
+          gh release create "$RELEASE_TAG" release/Dueframe-Setup.exe release/Dueframe-Docker.zip release/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Dueframe $RELEASE_TAG" --notes-file "$RUNNER_TEMP/dueframe-release.md"

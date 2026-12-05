@@ -24,6 +24,7 @@ dueframe.json
 android-setup.txt
 session.key
 .local/
+installer/bin/
 *.pdf
 staticfiles/
 /backups/
