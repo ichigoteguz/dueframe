@@ -33,6 +33,9 @@ class Project:
         self.port = unused_port()
         self.backups = directory / 'backups'
         self.backups.mkdir(parents=True)
+        if os.name != 'nt':
+            # The container runs under a different UID. The outer temporary directory stays private.
+            self.backups.chmod(0o777)
         (directory / 'docker.env').write_text('', encoding='ascii')
         self.env = {key: value for key, value in os.environ.items()
                     if not key.startswith(('COMPOSE_', 'DUEFRAME_MANAGED_'))}
