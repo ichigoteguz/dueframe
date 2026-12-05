@@ -8,6 +8,10 @@ Track recurring bills, record payments, preview cash flow across paydays, and re
 
 ## Start on Windows
 
+[Download Dueframe Setup for Windows 11](https://github.com/ichigoteguz/dueframe/releases/latest) when a Windows release is available. The wizard prepares Docker, sets up local HTTPS, and lets you start with an empty ledger or restore a backup. Phone access is optional. [Follow the illustrated installation guide](docs/install-windows.md) for the wizard, help with Windows prompts, Android setup, and the manual Docker fallback.
+
+### Set up from a source checkout
+
 A new installation starts with an empty ledger. Create an owner login, then add your own accounts or restore a private Dueframe backup. Docker stores the installation's data in its own volume.
 
 1. Start Docker Desktop in Linux containers mode. Reserve a private IPv4 address for the Windows PC on your router and create a private backup directory outside this checkout.

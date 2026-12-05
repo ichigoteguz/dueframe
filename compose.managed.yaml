@@ -1,0 +1,75 @@
+name: dueframe-managed
+
+x-app: &app
+  image: ${DUEFRAME_MANAGED_IMAGE:?Set the Dueframe release image}
+  environment:
+    DUEFRAME_DATA_DIR: /var/lib/dueframe
+    DUEFRAME_BACKUP_DIR: /backups
+    DUEFRAME_ALLOWED_HOSTS: 127.0.0.1,localhost,${DUEFRAME_MANAGED_LAN:-127.0.0.1}
+    DUEFRAME_TRUST_PROXY: '1'
+  volumes:
+    - app_data:/var/lib/dueframe
+    - static_files:/app/staticfiles
+    - type: bind
+      source: ${DUEFRAME_MANAGED_BACKUPS:?Set the private backup folder}
+      target: /backups
+      bind:
+        create_host_path: false
+
+x-gateway: &gateway
+  image: caddy:2-alpine
+  restart: unless-stopped
+  depends_on:
+    web:
+      condition: service_healthy
+
+services:
+  web:
+    <<: *app
+    restart: unless-stopped
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://localhost:8000/health/', timeout=3).read()"]
+      interval: 5s
+      timeout: 5s
+      start_period: 25s
+      retries: 8
+
+  backup:
+    <<: *app
+    command: [python, manage.py, backup_dueframe, --watch]
+    restart: unless-stopped
+    depends_on:
+      web:
+        condition: service_healthy
+
+  caddy:
+    <<: *gateway
+    environment:
+      DUEFRAME_LAN_IP: 127.0.0.1
+    ports:
+      - '127.0.0.1:${DUEFRAME_MANAGED_PORT:-8843}:443'
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+      - static_files:/srv/static:ro
+
+  phone:
+    <<: *gateway
+    profiles: [phone]
+    environment:
+      DUEFRAME_LAN_IP: ${DUEFRAME_MANAGED_LAN:-127.0.0.1}
+    ports:
+      - '${DUEFRAME_MANAGED_LAN:-127.0.0.1}:${DUEFRAME_MANAGED_PORT:-8843}:443'
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - phone_config:/config
+      - static_files:/srv/static:ro
+
+volumes:
+  app_data:
+  static_files:
+  caddy_data:
+  caddy_config:
+  phone_config:

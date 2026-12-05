@@ -44,7 +44,7 @@ def verify(root):
             raise ValueError(f'Unexpected controls in {file}: {doc.forbidden_controls}')
         for tag, attr, ref in doc.references:
             parsed = urlsplit(ref)
-            if tag == 'a' and attr == 'href' and ref.startswith(f'{README_URL}#'):
+            if tag == 'a' and attr == 'href' and (ref.startswith(f'{README_URL}#') or ref == f'{README_URL}/releases'):
                 continue
             target = urlsplit(urljoin(PROJECT_URL + file.removesuffix('index.html'), ref))
             if (parsed.scheme or parsed.netloc or parsed.path.startswith('/')
@@ -73,7 +73,7 @@ def verify(root):
         'budgets/index.html': ['Groceries', '$81.12', '$198.88', 'Jan 2026'],
         'budgets/month-2026-05/index.html': ['Groceries', '$67.95', '$212.05'],
         'data/index.html': ['Imports are disabled', 'Capital One is the only institution tested', 'mocked Plaid'],
-        'about/index.html': ['Developed with OpenAI Codex'],
+        'about/index.html': ['Developed with OpenAI Codex', 'View Windows downloads'],
     }
     for file, expected in samples.items():
         for value in expected:

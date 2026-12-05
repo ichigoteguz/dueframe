@@ -2,6 +2,8 @@
 .github
 .venv
 demo
+docs
+installer
 .env
 .env.*
 .local
