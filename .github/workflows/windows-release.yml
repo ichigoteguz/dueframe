@@ -55,9 +55,9 @@ jobs:
           image="ghcr.io/ichigoteguz/dueframe:git-$GITHUB_SHA"
           printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
           if ! docker buildx imagetools inspect "$image" > /dev/null 2>&1; then
-            docker build --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            docker build --platform linux/amd64 --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
               --label "org.opencontainers.image.revision=$GITHUB_SHA" --tag "$image" .
-            docker push "$image"
+            docker image push --platform linux/amd64 "$image"
           fi
           docker logout ghcr.io
       - name: Record the image and next test step
