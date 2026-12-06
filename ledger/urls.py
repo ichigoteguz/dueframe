@@ -3,6 +3,7 @@ from django.urls import path, register_converter
 from django.views.generic import TemplateView
 
 from . import agent_mcp, agent_views, bank_views, planning_views, reminder_views, statement_views, transaction_type_views, views
+from . import update_views
 
 
 class DigestConverter:
@@ -84,6 +85,7 @@ urlpatterns = [
     path('data/statements/<int:pk>/delete/', statement_views.delete_statement_import, name='statement_import_delete'),
     path('data/statements/<int:pk>/restore/', statement_views.restore_statement_import, name='statement_import_restore'),
     path('data/statements/<int:pk>/download/', statement_views.download_statement, name='statement_import_download'),
+    path('data/statements/<int:pk>/original/delete/', statement_views.delete_original_pdf, name='statement_original_delete'),
     path('data/agents/', agent_views.agents, name='agents'),
     path('data/agents/new/', agent_views.edit_agent, name='agent_new'),
     path('data/agents/<int:pk>/edit/', agent_views.edit_agent, name='agent_edit'),
@@ -96,8 +98,10 @@ urlpatterns = [
     path('setup/amount/<int:pk>/unknown/', views.keep_setup_amount_unknown, name='setup_unknown_amount'),
     path('setup/<str:step>/', views.setup_guide, name='setup_step'),
     path('data/workbook/<digest:digest>/', views.import_review, name='import_review'),
+    path('data/workbook/<digest:digest>/original/delete/', views.delete_original_workbook, name='workbook_original_delete'),
     path('data/export/<str:kind>/', views.export_data, name='export_data'),
-    path('about/', TemplateView.as_view(template_name='ledger/about.html'), name='about'),
+    path('about/', update_views.about, name='about'),
+    path('about/update-status/', update_views.update_progress, name='update_progress'),
     path('login/', views.OwnerLoginView.as_view(), name='login'),
     path('logout/', LogoutView.as_view(), name='logout'),
     path('health/', views.health, name='health'),

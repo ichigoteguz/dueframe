@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
@@ -21,6 +22,7 @@ namespace DueframeSetup
     {
         public int Port { get; set; }
         public string Image { get; set; }
+        public string Version { get; set; }
         public string PhoneAddress { get; set; }
     }
 
@@ -49,6 +51,7 @@ namespace DueframeSetup
         internal string Backups { get { return Path.Combine(Root, "Backups"); } }
         internal string Certificate { get { return Path.Combine(Root, "dueframe-root.crt"); } }
         private string ConfigPath { get { return Path.Combine(Root, "settings.json"); } }
+        private string UpdaterRoot { get { return Path.Combine(Root, "Updater"); } }
         internal Configuration Config { get; private set; }
 
         private static string DockerPath(string relative)
@@ -249,7 +252,8 @@ namespace DueframeSetup
                     throw new InvalidOperationException("Docker already has a managed Dueframe project. Use its original Windows profile or the recovery steps in the guide.");
                 var image = Encoding.UTF8.GetString(Resource("image.txt")).Trim();
                 if (!ValidImage(image)) throw new InvalidOperationException("Download a complete Dueframe release from GitHub.");
-                Config = new Configuration { Port = FindPort(), Image = image, PhoneAddress = "" };
+                Config = new Configuration { Port = FindPort(), Image = image, PhoneAddress = "",
+                    Version = Encoding.UTF8.GetString(Resource("version.txt")).Trim() };
                 SaveConfig();
             }
             WriteFile(Path.Combine(Root, "compose.managed.yaml"), Resource("compose.managed.yaml"));
@@ -276,6 +280,8 @@ namespace DueframeSetup
             };
             var command = new[] { "--context", "desktop-linux", "compose", "--project-name", Project,
                 "--project-directory", Root, "--file", Path.Combine(Root, "compose.managed.yaml") };
+            var updateOverride = Path.Combine(UpdaterRoot, "compose.dueframe-update.json");
+            if (File.Exists(updateOverride)) command = command.Concat(new[] { "--file", updateOverride }).ToArray();
             return Checked(Run(DockerPath(@"resources\bin\docker.exe"), command.Concat(args), timeout, environment, input),
                 "Dueframe couldn't complete this Docker step.");
         }
@@ -308,7 +314,33 @@ namespace DueframeSetup
             StartLocal();
             progress("Preparing this installation's HTTPS certificate.");
             ExportCertificate();
+            progress("Connecting the Dueframe update service.");
+            RegisterUpdater();
             return Compose(60, null, "exec", "-T", "web", "python", "manage.py", "prepare_dueframe_install", "status");
+        }
+
+        private void RegisterUpdater()
+        {
+            Directory.CreateDirectory(UpdaterRoot);
+            using (var bytes = new MemoryStream(Resource("updater-runtime.zip")))
+            using (var bundle = new ZipArchive(bytes, ZipArchiveMode.Read))
+            {
+                foreach (var entry in bundle.Entries)
+                {
+                    var target = Path.Combine(UpdaterRoot, entry.FullName);
+                    if (File.Exists(target)) continue;
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    entry.ExtractToFile(target);
+                }
+            }
+            var arguments = new List<string> { "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                "-File", Path.Combine(UpdaterRoot, "Register-Windows.ps1"), "-Project", Project,
+                "-ProjectDirectory", Root, "-Image", Config.Image, "-Backups", Backups, "-Certificate", Certificate,
+                "-Port", Config.Port.ToString(), "-Version", Config.Version ?? "Local build",
+                "-Docker", DockerPath(@"resources\bin\docker.exe") };
+            if (!string.IsNullOrEmpty(Config.PhoneAddress)) arguments.AddRange(new[] { "-Lan", Config.PhoneAddress });
+            Checked(Run(SystemPath(@"WindowsPowerShell\v1.0\powershell.exe"), arguments, 240),
+                "Dueframe couldn't register its update service.");
         }
 
         internal void CreateOwner(string username, string password)
@@ -484,6 +516,7 @@ namespace DueframeSetup
                     Compose(90, null, "--profile", "phone", "up", "-d", "--no-deps", "phone");
                     CheckHttps(network.Address);
                 }
+                if (File.Exists(Path.Combine(UpdaterRoot, "config.json"))) RegisterUpdater();
             }
             catch
             {

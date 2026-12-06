@@ -1,0 +1,13 @@
+[Unit]
+Description=Dueframe host update service
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/dueframe/updater/host.py --config %h/dueframe/updater/config.json
+Restart=on-failure
+RestartSec=15
+UMask=0077
+
+[Install]
+WantedBy=default.target

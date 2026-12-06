@@ -1,0 +1,22 @@
+<details class="totals-visibility" data-totals-visibility="{{ page }}" hidden>
+  <summary class="button secondary square" aria-label="Totals visibility" title="Totals visibility">
+    <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6-10-6-10-6Z"></path>
+      <circle cx="12" cy="12" r="2.5"></circle>
+    </svg>
+  </summary>
+  <fieldset class="totals-visibility-menu">
+    <legend class="sr-only">Show totals</legend>
+    <strong aria-hidden="true">Show totals</strong>
+    {% if page == 'tracker' %}<label class="check-label"><input type="checkbox" value="grand" checked>Grand total</label>{% endif %}
+    {% if page == 'calendar' %}
+      {% for kind, label in payment_total_labels %}
+      <label class="check-label"><input type="checkbox" value="daily-{{ kind }}" checked>Daily {{ label|lower }}</label>
+      {% endfor %}
+    {% endif %}
+    {% for kind, label in payment_total_labels %}
+    <label class="check-label"><input type="checkbox" value="weekly-{{ kind }}" checked>Weekly {{ label|lower }}</label>
+    {% endfor %}
+    {% if page == 'tracker' %}<label class="check-label"><input type="checkbox" value="routes" checked>Outstanding by payment route</label>{% endif %}
+  </fieldset>
+</details>

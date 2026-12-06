@@ -6,6 +6,47 @@ if (menu) {
   });
 }
 
+const totalsVisibility = document.querySelector('[data-totals-visibility]');
+if (totalsVisibility) {
+  const storageKey = `dueframe.totals.${totalsVisibility.dataset.totalsVisibility}`;
+  const options = [...totalsVisibility.querySelectorAll('input[type="checkbox"]')];
+  const totals = document.querySelectorAll('[data-total-display]');
+  let saved = '';
+  try {
+    saved = window.localStorage.getItem(storageKey) || '';
+  } catch {
+    // The controls still work when browser storage is unavailable.
+  }
+
+  const hiddenTotals = new Set(saved.split(','));
+  for (const option of options) option.checked = !hiddenTotals.has(option.value);
+  const applyVisibility = () => {
+    const hidden = new Set(options.filter(option => !option.checked).map(option => option.value));
+    for (const total of totals) total.hidden = hidden.has(total.dataset.totalDisplay);
+    return hidden;
+  };
+  applyVisibility();
+  totalsVisibility.hidden = false;
+
+  totalsVisibility.addEventListener('change', () => {
+    const hidden = applyVisibility();
+    try {
+      window.localStorage.setItem(storageKey, [...hidden].join(','));
+    } catch {
+      // Keep the selection active on this page.
+    }
+  });
+  document.addEventListener('click', event => {
+    if (totalsVisibility.open && !totalsVisibility.contains(event.target)) totalsVisibility.open = false;
+  });
+  totalsVisibility.addEventListener('keydown', event => {
+    if (totalsVisibility.open && event.key === 'Escape') {
+      totalsVisibility.open = false;
+      totalsVisibility.querySelector('summary').focus();
+    }
+  });
+}
+
 const accountKind = document.querySelector('[data-account-kind]');
 if (accountKind) {
   const accountFields = accountKind.form.querySelectorAll('[data-account-kinds]');

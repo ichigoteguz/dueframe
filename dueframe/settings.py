@@ -15,6 +15,7 @@ if DATA_DIR.is_relative_to(BASE_DIR) and not DEBUG:
     raise ImproperlyConfigured('Set DUEFRAME_DATA_DIR outside the checkout.')
 DATA_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
 BACKUP_DIR = Path(os.getenv('DUEFRAME_BACKUP_DIR', DATA_DIR / 'backups')).resolve()
+UPDATE_DIR = Path(value) if (value := os.getenv('DUEFRAME_UPDATE_DIR')) else None
 if BACKUP_DIR.is_relative_to(BASE_DIR) and not DEBUG:
     raise ImproperlyConfigured('Set DUEFRAME_BACKUP_DIR outside the checkout.')
 
@@ -75,6 +76,7 @@ MIDDLEWARE = [
     'django.middleware.common.CommonMiddleware', 'django.middleware.csrf.CsrfViewMiddleware',
     'django.contrib.auth.middleware.AuthenticationMiddleware', 'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware', 'ledger.middleware.PrivacyHeaders',
+    'ledger.middleware.UpdateMaintenance',
 ]
 ROOT_URLCONF = 'dueframe.urls'
 TEMPLATES = [{

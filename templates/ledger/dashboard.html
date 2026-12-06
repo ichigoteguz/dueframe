@@ -11,7 +11,7 @@
 <section class="start-banner"><div><h2>Review your imported information</h2><p>Check your accounts, schedules, and tracker entries in the setup guide.</p></div><a class="button primary" href="{% url 'setup_guide' %}">Continue setup</a></section>
 {% endif %}
 <section class="metrics" aria-label="Monthly overview">
-  <article class="metric feature"><p>Cash to pay</p><strong>{{ cash_to_pay|money }}</strong><span>{{ current|date:'F' }} bills and card payments{% if estimated %} · {{ estimated|money }} estimated{% endif %}</span></article>
+  {% include 'ledger/cash_to_pay.html' %}
   <article class="metric"><p>Monthly completion</p><strong>{{ done }}<small> / {{ monthly_count }}</small></strong><progress max="100" value="{{ progress }}" aria-label="Monthly completion"></progress></article>
   <article class="metric"><p>Amounts to review</p><strong>{{ open_unknown }}</strong><span>Unknown or unverified this month</span></article>
   <article class="metric"><p>Overdue obligations</p><strong>{{ overdue_count }}</strong><span>Across billing months</span></article>

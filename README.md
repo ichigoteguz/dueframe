@@ -65,13 +65,19 @@ Open [the static preview](http://localhost:8768/dueframe/). For another build, c
 
 ## Review archived workbook records
 
-If your installation has an archived workbook, **Import & export → Archived workbook history** shows saved source cells and import results. `Paid` appears as historical completion with an unknown amount and posting date. Numeric tracker entries stay unverified until you confirm them. Blanks stay unresolved until classified. Full backups include the archived file.
+If your installation has an archived workbook, **Import & export → Archived workbook history** shows saved source cells and import results. `Paid` appears as historical completion with an unknown amount and posting date. Numeric tracker entries stay unverified until you confirm them. Blanks stay unresolved until classified. **Delete original workbook** removes the full preview and keeps the saved source cells, import results, and Setup guide review. Full backups include the workbook while the file is present.
 
 Open **Setup guide** to finish reviewing imported accounts, draft schedules, unverified amounts, and blank or conflicting source cells. The **Using Dueframe** step links to everyday workflows. For a new installation, add accounts and schedules directly or restore a Dueframe backup.
 
 In **Accounts**, select **Kind → Add a new kind…**, give it a name, and choose the existing account type whose fields it should use. Saving adds the new kind to the menu for other accounts.
 
 In **Obligations**, a recurring schedule can run monthly, weekly, or every two weeks. For weekly or every-two-weeks schedules, enter the first due date and the amount for each occurrence. Each due date has its own tracker entry. An optional final billing month includes any remaining dates in that month.
+
+In **Monthly tracker** and **Calendar**, choose a **Destination account** and select **Apply** to see the obligations payable to that account. Tracker totals reflect the filtered obligations. The account selection stays in place as you move between periods, including between Calendar's Month and Week views.
+
+Calendar shows the remaining amount on Due, Preferred payment, and Autopay events. Daily and Monday–Sunday weekly subtotals show each event type separately and count unknown amounts. Weekly subtotals include any adjacent-month dates shown in that week. Both sets of subtotals follow the current account and event filters.
+
+The Monthly tracker grand total counts each outstanding obligation in the filtered list once. Weekly subtotals use Monday through Sunday and group the obligations by their Due, Preferred payment, and Autopay dates. Use the eye icon on either page to choose which totals to show. Dueframe saves each page's choices in that browser.
 
 **Accounts** starts with active accounts. Use the status filters to find inactive and deleted accounts. Deleting an account pauses its recurring schedule and keeps past obligations and payments available. Use **Deleted → Restore** to recover it as inactive.
 
@@ -85,11 +91,17 @@ Open **0% APR payoff → Add promotion** to add an introductory 0% APR, Equal Pa
 
 ## Forecast cash flow
 
+Choose a **Paycheck source** in **Income** to see the next expected deposit above the **Monthly tracker**. Open obligations with due dates from today through payday show **Due by payday**. Dueframe skips deposits already recorded or matched to posted income. Clear the source in **Income** to turn off the badges.
+
 Under **Income**, add the usual take-home amount, destination checking or savings account, and first expected deposit date. Set a weekly, every-two-weeks, monthly, or one-time deposit. Record actual deposits against their expected dates to keep each deposit from being counted twice.
+
+Posted **Earned income** and **Other income** transactions can also clear an expected deposit in the same account. The posted date must be within three calendar days and the amount within 10% of the estimate. Dueframe selects the closest amount, then the closest date, and leaves tied forecasts visible. Each match removes one projected deposit and any associated projected savings transfer. Dueframe adds the posted amount to the forecast's starting balance when it posted after the account's saved balance date.
 
 Use **Income → Add savings transfer** to set a percentage for transfers from checking to savings on the deposit date. Use one active rule per checking account. In each income source’s settings, select **Include in automatic savings transfers** for the income you want to participate. When you record an eligible deposit, the transfer uses the received net amount and keeps the rate and savings destination in effect when you recorded it. Editing a received amount recalculates its transfer. Participation and rate changes apply to forecasts and newly recorded deposits.
 
 Save a dated cleared balance for each account. Dueframe treats records posted on or before that balance date as included in the saved balance. It rolls forward later posted payments and received income and uses future expected deposits and cash outflows to show the next 30, 60, or 90 days. Scheduled and processing payments use their recorded dates. Open amounts use autopay, preferred payment, or contractual due dates, in that order. Card-funded bills are counted when the card payment draws from cash. Overdue cash payments are included today. Same-day outflows come before expected deposits so the forecast shows any gap before payday. Accounts with balances older than seven days show a refresh notice, and unknown amounts or funding assignments are called out separately.
+
+On **Overview**, **Cash to pay** checks how much of the current billing month's remaining bills and card payments projected checking funds can cover on their payment dates. Any gap is shown separately as **Savings needed**, alongside the full payment total. If checking coverage cannot be projected, the card shows the monthly payment total and marks the forecast unavailable.
 
 ## Budget and track debt
 
@@ -114,6 +126,10 @@ Use **Transactions → Transaction types** to add a main type, organize subtypes
 5. **Automation and integrations.** Configure due-date reminders and optional home-network ntfy. Use the free Plaid Trial pilot to preview posted bank activity for review. Authorized agents and PDF statements can also submit records for review.
 6. **PDF statements.** Import posted activity and supported statement fields from downloaded checking, savings, and credit-card PDFs. Review extracted values and possible overlaps before saving.
 7. **AI agent access.** Use scoped Model Context Protocol (MCP) tools to read, analyze, propose, and apply permitted changes. Agents can submit records from their own authorized connectors even when Dueframe has no direct bank connection.
+   - Add an **Include future accounts** option when creating or editing an agent. Default it to off for new and existing grants. When enabled, automatically authorize accounts created after the option was enabled. Accounts that already exist require explicit selection. Apply the agent’s existing dataset and write permissions to automatically authorized accounts. Test access for new accounts with the option enabled and disabled, and verify that unselected existing accounts stay outside the grant and permission restrictions still apply.
+8. **Smarter imports and review workflow.**
+   - Extend classification rules to bank, PDF, and agent imports. Learn from confirmed and corrected transaction types, including custom types. Prefill the editable type during review when a rule matches or a pattern is reliable. Let users create rules manually and approve, edit, or dismiss rules suggested from recurring patterns. Test manual rule matching, suggested-rule approval, custom types, conflicting patterns, and manual overrides.
+   - Keep the completed import detail available after saving a review. When the user selects **Import History**, open **Awaiting review** if any non-deleted imports are pending across all accounts and sources, and open **Reviewed** when the queue is empty. Keep all tabs directly selectable. Test returning with another batch pending, after completing the last pending batch, and with deleted batches excluded from the queue.
 
 Dueframe records payment information for planning and reconciliation. Its optional bank connection uses read-only consent. It has no payment execution controls.
 
@@ -145,6 +161,8 @@ Select **Load bank accounts** under the institution you want to review, then mat
 
 Use **Save account match** to prepare an account for refresh without previewing it first. **Refresh all connections** checks the last 30 days of posted activity in each matched account and queues new activity for review. You can start it from **Bank connections** or **Import History**. One account's connection problem is reported alongside the other results, and unmatched accounts appear with a prompt to match them.
 
+Open **Rename connection** on a bank’s card, enter the name you want to see in Dueframe, and select **Save name**. The name is saved locally. Your bank sign-in and account matches stay in place.
+
 ## Review import history
 
 Open **Import & export → Import History** for the review queue. **Awaiting review** opens by default and groups imports by account. Use **Reviewed** to find completed imports and **Deleted imports** to restore removed batches. Bank, agent, and PDF imports appear in these tabs. The PDF upload has its own entry under **Import & export**.
@@ -153,7 +171,7 @@ Open **Import & export → Import History** for the review queue. **Awaiting rev
 
 Open **Import & export → Import PDF statement**, select the account, and upload the institution’s original PDF. The upload screen lists the supported table formats. Compare the preview and page references with the PDF. For an overlap, choose the existing transaction to link, skip the row, or confirm that it is distinct. A bank closing balance becomes a dated snapshot. A credit-card summary becomes a statement. Review those amounts against the original before saving.
 
-The parser runs locally. Downloaded text PDFs up to 8 MB and 60 pages are accepted. Scanned and encrypted statements need a downloadable text or unlocked copy from the source. Supported formats are layout-based. A format change at an institution can require a new parser. Download the original from the reviewed import. Database backups archive PDFs. JSON exports include import records and provenance, while full ZIP backups also carry the original files.
+The parser runs locally. Downloaded text PDFs up to 8 MB and 60 pages are accepted. Scanned and encrypted statements need a downloadable text or unlocked copy from the source. Supported formats are layout-based. A format change at an institution can require a new parser. Download the original from the import. **Delete original PDF** removes the file from all imports that share it and keeps the saved ledger records. Upload the same PDF to its account to restore the original. JSON exports include import records and provenance. Full ZIP backups also carry the original files while present.
 
 For a combined Capital One 360 statement, select the matching checking or savings account on upload. Dueframe previews just that account type and verifies its running balance. You can upload the same PDF for the other account type separately.
 
@@ -204,7 +222,11 @@ Roadmap work must preserve the behaviors below. If a change would alter a behavi
 
 ## Backups, exports, and upgrades
 
-The backup service produces a daily ZIP after 3 a.m. Eastern when the PC is running. It catches up the same day after the next startup. ZIPs contain the database, including password hashes, and any archived source workbooks. Restrict access to the backup directory. Use **Import & export** for CSVs and a versioned JSON export of domain records. JSON can be loaded into an empty instance. The database backup also preserves the local owner account and original workbook files.
+The backup service produces a daily ZIP after 3 a.m. Eastern while the Docker host is running. It catches up the same day after the next startup. After writing a scheduled ZIP, Dueframe keeps backups from today and the previous 29 calendar days and always keeps at least the two newest backups. This applies to scheduled and on-demand ZIPs in the configured backup folder. For longer retention, save a private copy outside that folder.
+
+ZIP backups contain the database, including the owner login and password hashes, and any original workbooks and PDFs present at the time. Restoring an archive brings back the files included in that archive. Restrict access to the backup directory. Use **Import & export** for CSVs and a versioned JSON export of domain records. Load JSON into an empty instance.
+
+For enrolled Docker installations, sign in as owner and open **About → Updates** to check for and install a stable release. See the [host updater guide](docs/updates.md) for enrollment and recovery.
 
 Create an on-demand backup before an upgrade. The `docker compose run` form lets the backup run even if the app is currently stopped.
 

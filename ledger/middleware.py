@@ -1,7 +1,7 @@
 from urllib.parse import urlsplit
 
 from django.conf import settings
-from django.http import HttpResponseNotFound
+from django.http import HttpResponseNotFound, HttpResponse
 
 
 AGENT_MCP_PATH = '/agent/mcp'
@@ -36,3 +36,15 @@ class PrivacyHeaders:
             "object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
         )
         return response
+
+
+class UpdateMaintenance:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if (settings.UPDATE_DIR and request.path not in ('/health/', '/about/update-status/')
+                and (settings.UPDATE_DIR / 'public' / 'maintenance').exists()):
+            return HttpResponse('Dueframe is restarting to install an update. Try again in a moment.',
+                                status=503, content_type='text/plain', headers={'Retry-After': '5'})
+        return self.get_response(request)

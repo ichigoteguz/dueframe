@@ -1,0 +1,12 @@
+{% extends 'ledger/base.html' %}
+{% block title %}Delete original {{ document }} · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head"><div><h1>Delete original {{ document }}</h1></div></header>
+<form class="panel data-card" method="post">{% csrf_token %}
+  {% if error %}<p class="warning-text" role="alert">{{ error }}</p>{% endif %}
+  <p>This permanently removes the original file from this installation. Dueframe keeps the saved import history and ledger records.</p>
+  {% if affected %}<p>The original is used by these accounts.</p><ul>{% for account in affected %}<li>{{ account }}</li>{% endfor %}</ul>{% endif %}
+  <p>Earlier backups may still contain the file. New backups omit it.</p>
+  <div class="actions"><button class="button primary" type="submit">Delete original {{ document }}</button><a class="button secondary" href="{{ back }}">Cancel</a></div>
+</form>
+{% endblock %}

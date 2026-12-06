@@ -1,0 +1,1 @@
+{{ item.due_on|date:'M j'|default:'—' }}{% if row.due_by_payday %}<small><span class="status blue">Due by payday</span></small>{% endif %}

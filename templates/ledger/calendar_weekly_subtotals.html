@@ -1,0 +1,13 @@
+{% if week.subtotals %}
+<div class="calendar-week-subtotals">
+  <strong>Weekly subtotals</strong>
+  <dl class="calendar-subtotals" aria-label="Weekly subtotals, {{ week.days.0.date|date:'M j' }} to {{ week.days.6.date|date:'M j' }}">
+    {% for kind, label, subtotal in week.subtotals %}
+    <div data-total-display="weekly-{{ kind }}">
+      <dt>{{ label }}</dt>
+      <dd>{% include 'ledger/subtotal_value.html' %}</dd>
+    </div>
+    {% endfor %}
+  </dl>
+</div>
+{% endif %}

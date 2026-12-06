@@ -279,6 +279,14 @@ class IncomeReceipt(models.Model):
             raise ValidationError({'received_on': 'Use a deposit date of today or earlier.'})
 
 
+class TrackerPreferences(models.Model):
+    paycheck_source = models.ForeignKey(IncomeSchedule, null=True, blank=True, on_delete=models.SET_NULL)
+
+    @classmethod
+    def current(cls):
+        return cls.objects.select_related('paycheck_source__account').filter(pk=1).first() or cls(pk=1)
+
+
 def percentage_cents(amount_cents, percent):
     if amount_cents is None:
         return None

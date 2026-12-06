@@ -4,6 +4,7 @@ import json
 import os
 import re
 import sqlite3
+import shutil
 import tempfile
 import zipfile
 from contextlib import closing
@@ -166,8 +167,12 @@ def create_backup():
         with zipfile.ZipFile(pending, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
             archive.write(snapshot, 'dueframe.sqlite3')
             for name, (_, file) in sources.items():
-                if file.is_file():
-                    archive.write(file, name)
+                try:
+                    original_file = file.open('rb')
+                except FileNotFoundError:
+                    continue
+                with original_file, archive.open(name, 'w') as archived_file:
+                    shutil.copyfileobj(original_file, archived_file)
             archive.writestr('manifest.json', json.dumps({'format': 'dueframe-backup', 'version': BACKUP_VERSION}))
         os.replace(pending, destination)
     return destination
@@ -221,4 +226,7 @@ def restore_backup(path):
             _, target = sources[name]
             target.parent.mkdir(mode=0o700, exist_ok=True)
             os.replace(working / name, target)
+        for name in sources.keys() - names:
+            if manifest['version'] >= 2 or name.startswith('imports/'):
+                sources[name][1].unlink(missing_ok=True)
         os.replace(snapshot, destination)

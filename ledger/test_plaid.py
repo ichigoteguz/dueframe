@@ -71,10 +71,25 @@ class PlaidPilotTests(TestCase):
             self.assertRedirects(self.client.post(self.url, form), reverse('statement_import_review', args=[batch.pk]))
             commit_statement(batch.pk, {row.pk: ('add', row.kind)}, False)
             self.assertEqual(TransactionEntry.objects.count(), 1)
+            credential = plaid.connection_file(connection.key).read_bytes()
+            provider.reset_mock()
+            self.assertContains(self.client.get(self.url), 'Rename connection')
+            self.assertRedirects(self.client.post(self.url, {'action': 'rename', 'connection': connection.key,
+                                                             'name': '  Household – checking  '}), self.url)
+            provider.assert_not_called()
+            page = self.client.get(self.url)
+            self.assertContains(page, '<h2>Household – checking</h2>', html=True)
+            self.assertNotContains(page, connection.access_token)
+            self.assertEqual(plaid.connection_file(connection.key).read_bytes(), credential)
+            self.assertEqual(plaid.connections(), [plaid.BankConnection(connection.key, 'Household – checking',
+                                                                       connection.access_token)])
+            self.assertEqual(BankAccountMapping.objects.get().account, self.checking)
+            self.assertRedirects(self.client.post(self.url, form), reverse('statement_import_review', args=[batch.pk]))
             self.assertRedirects(self.client.post(self.url, {'action': 'disconnect', 'connection': connection.key,
                                                              'confirm_disconnect': 'yes'}), self.url)
             self.assertEqual(provider.call_args.args, ('/item/remove', {'access_token': 'access-sandbox-first'}))
             self.assertFalse(plaid.connections())
+            self.assertFalse(plaid.connection_file(connection.key).with_suffix('.name').exists())
             self.assertEqual(TransactionEntry.objects.count(), 1)
 
     def test_second_bank_preserves_existing_login_and_routes_each_request_to_the_selected_bank(self):
@@ -120,10 +135,42 @@ class PlaidPilotTests(TestCase):
                                               'account': self.checking.pk, 'days': 30})
             self.assertContains(page, 'Select a valid choice')
             self.assertFalse(StatementImport.objects.exists())
+            provider.reset_mock()
+            self.assertRedirects(self.client.post(self.url, {'action': 'rename', 'connection': original.key,
+                                                             'name': 'Original checking'}), self.url)
+            provider.assert_not_called()
+            self.assertEqual(plaid.connection_file('legacy').read_text(encoding='ascii'), legacy_token)
+            renamed, other = plaid.connections()
+            self.assertEqual(renamed, plaid.BankConnection('legacy', 'Original checking', legacy_token))
+            self.assertEqual(other, added)
+            page = self.client.post(self.url, {'action': 'accounts', 'connection': renamed.key})
+            self.assertContains(page, 'ending 1111')
+            self.assertEqual(provider.call_args.args, ('/accounts/get', {'access_token': legacy_token}))
             self.assertRedirects(self.client.post(self.url, {'action': 'disconnect', 'connection': added.key,
                                                              'confirm_disconnect': 'yes'}), self.url)
             self.assertEqual(provider.call_args.args, ('/item/remove', {'access_token': other_token}))
-            self.assertEqual(plaid.connections(), [original])
+            self.assertEqual(plaid.connections(), [renamed])
+
+    def test_invalid_rename_keeps_the_saved_connection(self):
+        self.client.force_login(self.owner)
+        token = 'access-sandbox-original'
+        with TemporaryDirectory() as directory, self.settings(DATA_DIR=Path(directory)), \
+                patch('ledger.plaid.call') as provider:
+            plaid.connection_file('legacy').write_text(token, encoding='ascii')
+            form = {'action': 'rename', 'connection': 'legacy'}
+            for name, error in [('   ', 'This field is required.'), ('X' * 161, 'at most 160 characters')]:
+                with self.subTest(name=name):
+                    page = self.client.post(self.url, {**form, 'name': name})
+                    self.assertContains(page, error)
+                    self.assertContains(page, '<details open>')
+            self.assertContains(self.client.post(self.url, {**form, 'name': 'Other', 'connection': '0' * 64}),
+                                'Choose a saved bank connection.')
+            with patch('ledger.plaid.os.replace', side_effect=OSError):
+                self.assertContains(self.client.post(self.url, {**form, 'name': 'Other'}),
+                                    'Dueframe could not save the connection name.')
+            self.assertEqual(plaid.connections(), [plaid.BankConnection('legacy', 'Previously connected bank', token)])
+            self.assertEqual(list(Path(directory).iterdir()), [plaid.connection_file('legacy')])
+            provider.assert_not_called()
 
     def test_overlaps_stay_in_review_and_account_cannot_be_remapped(self):
         today = timezone.localdate()

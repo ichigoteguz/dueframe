@@ -47,7 +47,7 @@ def seed():
 
     from ledger.models import (
         Account, BalanceSnapshot, IncomeSchedule, MonthlyBudget, Obligation, Payment,
-        PaymentState, Rule, SpendingCategory, TransactionEntry, TransactionKind,
+        PaymentState, Rule, SpendingCategory, TrackerPreferences, TransactionEntry, TransactionKind,
     )
     from ledger.services import generate_through, month_of, record_payment, shift_month
 
@@ -61,6 +61,7 @@ def seed():
     paycheck = IncomeSchedule.objects.get(account=checking)
     paycheck.first_on -= timedelta(weeks=4)
     paycheck.save(update_fields=['first_on'])
+    TrackerPreferences.objects.update_or_create(pk=1, defaults={'paycheck_source': paycheck})
     bill = Obligation.objects.get(billing_month=previous, label='Northline Fiber')
     record_payment(Payment(funding=checking, destination=bill.account, amount_cents=6500,
                            state=PaymentState.POSTED, posted_on=bill.due_on), [(bill, 6500)])

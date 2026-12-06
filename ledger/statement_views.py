@@ -15,7 +15,7 @@ from . import plaid
 from .card_repayments import posting_gap
 from .models import Account, BankRefresh, StatementImport, TransactionKind
 from .statement_imports import (MAX_PDF_BYTES, PDF_ACCOUNT_KINDS, SUMMARY_LABELS, commit_statement, match_candidates,
-                               pdf_path, stage_pdf, statement_summary)
+                               pdf_imports, pdf_path, stage_pdf, statement_summary)
 from .transaction_types import TransactionTypeForm, available_types
 
 
@@ -64,8 +64,9 @@ def review_statement_import(request, pk):
     batch = get_object_or_404(StatementImport.objects.select_related('account', 'statement', 'snapshot'), pk=pk)
     rows = list(batch.rows.select_related('transaction__custom_type__parent'))
     errors = []
+    has_pdf = batch.origin == StatementImport.Origin.PDF and pdf_path(batch.digest).is_file()
     if batch.deleted_at:
-        return render(request, 'ledger/deleted_statement_import.html', {'batch': batch})
+        return render(request, 'ledger/deleted_statement_import.html', {'batch': batch, 'has_pdf': has_pdf})
     selections = {row.pk: (request.POST.get(f'action-{row.pk}', ''), request.POST.get(f'kind-{row.pk}', row.kind))
                   for row in rows}
     if request.method == 'POST' and not batch.committed_at:
@@ -92,7 +93,7 @@ def review_statement_import(request, pk):
         'batch': batch, 'items': items, 'errors': errors, 'kinds': available_types(), 'summary': summary,
         'type_form': TransactionTypeForm(prefix='new-type') if not batch.committed_at else None,
         'has_summary': bool(batch.summary), 'summary_kind': summary_kind, 'save_summary': bool(draft),
-        'existing': existing, 'has_pdf': batch.origin == StatementImport.Origin.PDF and pdf_path(batch.digest).is_file(),
+        'existing': existing, 'has_pdf': has_pdf,
     })
 
 
@@ -118,6 +119,31 @@ def restore_statement_import(request, pk):
     batch.save(update_fields=['deleted_at'])
     messages.success(request, 'Statement import restored.')
     return redirect('statement_import_review', pk=pk)
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def delete_original_pdf(request, pk):
+    with transaction.atomic():
+        batch = get_object_or_404(StatementImport, pk=pk, origin=StatementImport.Origin.PDF)
+        affected = list(Account.objects.filter(pk__in=pdf_imports(batch.digest).values('account_id')))
+        return delete_original(request, pdf_path(batch.digest), 'PDF',
+                               reverse('statement_import_review', args=[pk]), affected)
+
+
+def delete_original(request, path, document, back, affected=()):
+    error = None
+    if request.method == 'POST':
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            error = 'Dueframe could not remove the original file. Try again.'
+        else:
+            messages.success(request, f'Original {document} removed.')
+            return redirect(back)
+    return render(request, 'ledger/delete_original.html', {
+        'document': document, 'back': back, 'affected': affected, 'error': error,
+    }, status=503 if error else 200)
 
 
 @login_required

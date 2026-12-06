@@ -108,6 +108,12 @@ def read_connection(key):
             raise ValueError
     except (TypeError, KeyError, ValueError) as error:
         raise PlaidError('A saved bank connection could not be read.') from error
+    try:
+        name = path.with_suffix('.name').read_text(encoding='utf-8').strip() or name
+    except FileNotFoundError:
+        pass
+    except (OSError, ValueError) as error:
+        raise PlaidError('Dueframe could not read the saved connection name.') from error
     return BankConnection(key, name, access)
 
 
@@ -115,6 +121,23 @@ def connections():
     keys = [file.stem for file in connection_directory().glob('*.token')]
     items = [connection for key in ['legacy', *keys] if (connection := read_connection(key)) is not None]
     return sorted(items, key=lambda connection: (connection.name.casefold(), connection.key))
+
+
+def rename_connection(key, name):
+    if read_connection(key) is None:
+        raise PlaidError('Choose a saved bank connection.')
+    path = connection_file(key).with_suffix('.name')
+    pending_path = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, mode='w', encoding='utf-8', delete=False) as pending:
+            pending_path = Path(pending.name)
+            pending.write(name)
+        os.replace(pending_path, path)
+    except OSError as error:
+        raise PlaidError('Dueframe could not save the connection name. Try again.') from error
+    finally:
+        if pending_path is not None:
+            pending_path.unlink(missing_ok=True)
 
 
 def valid_token(value, kind):
@@ -178,10 +201,15 @@ def finish_link(link_token):
 
 def disconnect(connection):
     call('/item/remove', {'access_token': connection.access_token})
+    path = connection_file(connection.key)
     try:
-        connection_file(connection.key).unlink(missing_ok=True)
+        path.unlink(missing_ok=True)
     except OSError as error:
         raise PlaidError('Bank access was revoked. Dueframe could not remove the local credential file.') from error
+    try:
+        path.with_suffix('.name').unlink(missing_ok=True)
+    except OSError as error:
+        raise PlaidError('Bank access was revoked. Dueframe could not remove the local connection name.') from error
 
 
 def bank_accounts(access):

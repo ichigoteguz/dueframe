@@ -1,6 +1,27 @@
 {% extends 'ledger/base.html' %}
+{% load static %}
 {% block title %}About · Dueframe{% endblock %}
 {% block content %}
 <header class="page-head"><div><h1>About Dueframe</h1></div></header>
 <section class="panel data-card"><h2>Dueframe</h2><p>Dueframe is a self-hosted workspace for tracking obligations, payment dates, and payment history.</p><p>Developed with OpenAI Codex</p></section>
+{% if request.user.is_superuser %}
+<section class="panel data-card" id="updates" data-update-status="{% url 'update_progress' %}" data-update-phase="{{ update.phase }}" data-update-queued="{{ update_queued|yesno:'yes,no' }}">
+  <h2>Updates</h2>
+  <p>Installed version <strong>{{ update.installed }}</strong></p>
+  {% if update.available %}<p>Available version <strong>{{ update.available.version }}</strong> · <a href="{{ update.available.notes }}">Release notes</a></p>{% endif %}
+  <p id="update-message" role="status">{% if update_queued %}Request queued for the host updater.{% elif update.message %}{{ update.message }}{% elif update.phase == 'unavailable' %}The host updater is unavailable. See the <a href="https://github.com/ichigoteguz/dueframe/blob/main/docs/updates.md">enrollment and recovery guide</a>.{% endif %}</p>
+  {% if update.phase == 'attention' or update.available.compatible == False %}<p><a href="https://github.com/ichigoteguz/dueframe/blob/main/docs/updates.md">Enrollment and recovery guide</a></p>{% endif %}
+  {% if update.phase != 'unavailable' and update.phase != 'attention' %}
+  <div class="actions">
+    <form method="post">{% csrf_token %}<button class="button secondary" name="action" value="check" type="submit">Check for updates</button></form>
+    {% if update.available.compatible %}<details><summary>Install update</summary><form method="post">{% csrf_token %}
+      <input name="version" type="hidden" value="{{ update.available.version }}">
+      <p>Dueframe will be briefly unavailable while it installs the update.</p>
+      <button class="button primary" name="action" value="install" type="submit">Confirm update</button>
+    </form></details>{% endif %}
+  </div>
+  {% endif %}
+</section>
+<script defer src="{% static 'ledger/updates.js' %}"></script>
+{% endif %}
 {% endblock %}

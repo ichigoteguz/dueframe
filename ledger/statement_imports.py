@@ -84,14 +84,16 @@ def existing_pdf(digest, account, section=None):
 
 def stage_pdf(account, raw):
     digest = hashlib.sha256(raw).hexdigest()
-    if batch := existing_pdf(digest, account):
-        save_pdf(digest, raw)
-        return batch
+    with transaction.atomic():
+        if batch := existing_pdf(digest, account):
+            save_pdf(digest, raw)
+            return batch
     data = extract_pdf(raw, account.kind)
     section = data.get('section', '')
     source = f'Capital One 360 {section} section' if section else 'Downloaded PDF statement'
     with transaction.atomic():
         if batch := existing_pdf(digest, account, section):
+            save_pdf(digest, raw)
             return batch
         save_pdf(digest, raw)
         try:

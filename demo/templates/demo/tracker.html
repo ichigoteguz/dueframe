@@ -1,15 +1,18 @@
 {% extends 'demo/base.html' %}{% load ledger_display %}
 {% block content %}
+{% include 'ledger/tracker_payday.html' %}
 <section class="panel tracker-panel">
   <div class="panel-head"><h2>{{ current|date:'F Y' }} obligations</h2></div>
+  {% include 'ledger/tracker_grand_total.html' %}
   {% if rows %}<div class="table-scroll tracker-scroll">
     <table class="tracker">
       <thead><tr><th scope="col">Obligation</th><th scope="col">Due</th><th scope="col">Payment target</th><th scope="col">Remaining</th><th scope="col">Status</th></tr></thead>
       <tbody>{% for row in rows %}{% with item=row.item state=row.state %}
-        <tr><th scope="row">{{ item.label }}<small>{{ item.get_route_display }}</small></th><td data-label="Due">{{ item.due_on|date:'M j'|default:'—' }}</td><td data-label="Payment target">{{ state.target|money }}</td><td data-label="Remaining">{{ state.remaining|money }}{% if state.posted %}<small>{{ state.posted|money }} posted</small>{% endif %}</td><td data-label="Status"><span class="status {{ state.tone }}">{{ state.label }}</span></td></tr>
+        <tr><th scope="row">{{ item.label }}<small>{{ item.get_route_display }}</small></th><td data-label="Due">{% include 'ledger/tracker_due.html' %}</td><td data-label="Payment target">{{ state.target|money }}</td><td data-label="Remaining">{{ state.remaining|money }}{% if state.posted %}<small>{{ state.posted|money }} posted</small>{% endif %}</td><td data-label="Status"><span class="status {{ state.tone }}">{{ state.label }}</span></td></tr>
       {% endwith %}{% endfor %}</tbody>
     </table>
   </div>{% else %}<p class="empty standalone">No obligations match these filters.</p>{% endif %}
 </section>
+{% include 'ledger/tracker_weekly_totals.html' %}
 {% include 'ledger/totals.html' %}
 {% endblock %}

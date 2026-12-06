@@ -1,0 +1,22 @@
+{% load ledger_display %}
+{% for day in agenda_days %}
+  <section class="agenda-day">
+    <header class="agenda-day-head">
+      <h3><time datetime="{{ day.date|date:'Y-m-d' }}">{{ day.date|date:'l, M j' }}</time></h3>
+      {% include 'ledger/calendar_subtotals.html' %}
+    </header>
+    <ul class="event-list">
+      {% for event in day.events %}
+      <li>
+        <div class="event-name">
+          {% if read_only %}<strong>{{ event.item.label }}</strong>{% else %}<a href="{% url 'obligation_edit' event.item.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ event.item.label }}</a>{% endif %}
+          <small>{{ event.type }}</small>
+        </div>
+        {% if event.remaining is not None %}<span class="event-value">{{ event.remaining|money }}</span>{% elif event.amount_unknown %}<small>Amount unknown</small>{% endif %}
+      </li>
+      {% endfor %}
+    </ul>
+  </section>
+{% empty %}
+  <p class="empty standalone">No calendar events in this range.</p>
+{% endfor %}

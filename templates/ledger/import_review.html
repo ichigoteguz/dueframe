@@ -1,8 +1,8 @@
 {% extends 'ledger/base.html' %}{% load ledger_display %}
 {% block title %}Archived workbook · Dueframe{% endblock %}
 {% block content %}
-<header class="page-head"><div><a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a><h1>Archived workbook</h1>{% if sheet %}<p>{{ sheet }} · {{ candidates|length }} obligation columns</p>{% endif %}</div><a class="button primary" href="{% url 'setup_guide' %}">Review imported data</a></header>
-{% if candidates %}
+<header class="page-head"><div><a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a><h1>Archived workbook</h1>{% if sheet %}<p>{{ sheet }} · {{ candidates|length }} obligation columns</p>{% endif %}</div><div class="actions">{% if has_workbook %}<a class="button secondary" href="{% url 'workbook_original_delete' batch.digest %}">Delete original workbook</a>{% endif %}<a class="button primary" href="{% url 'setup_guide' %}">Review imported data</a></div></header>
+{% if sheet %}
 <div class="review-counts" aria-label="Workbook entry counts"><span><strong>{{ counts.paid }}</strong> Paid markers</span><span><strong>{{ counts.amount }}</strong> Recorded amounts</span><span><strong>{{ counts.blank }}</strong> Blanks</span><span><strong>{{ counts.unknown }}</strong> Other values</span></div>
 <div>
 {% for candidate in candidates %}
@@ -26,5 +26,10 @@
 </details>
 {% endfor %}
 </div>
-{% else %}<p class="notice">The archived file is unavailable. The imported records are available in Setup guide. Full database backups include the original file when present.</p>{% endif %}
+{% else %}
+<p class="notice">The original workbook preview is unavailable. Review the source data saved during import below.</p>
+<div class="panel table-scroll"><table><thead><tr><th scope="col">Source cell</th><th scope="col">Saved value</th><th scope="col">Import result</th></tr></thead><tbody>
+{% for entry in saved_entries %}<tr><th scope="row"><code>{{ entry.cell }}</code></th><td>{{ entry.source_value|default_if_none:'Blank' }}</td><td>{{ entry.disposition }}</td></tr>{% empty %}<tr><td colspan="3">No saved source entries.</td></tr>{% endfor %}
+</tbody></table></div>
+{% endif %}
 {% endblock %}

@@ -1,0 +1,10 @@
+{% if day.subtotals %}
+<dl class="calendar-subtotals" aria-label="Daily subtotals">
+  {% for kind, label, subtotal in day.subtotals %}
+  <div data-total-display="daily-{{ kind }}">
+    <dt>{{ label }}</dt>
+    <dd>{% include 'ledger/subtotal_value.html' %}</dd>
+  </div>
+  {% endfor %}
+</dl>
+{% endif %}

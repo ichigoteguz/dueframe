@@ -12,6 +12,7 @@ from .models import (AccountKind, Allocation, Definition, EVENT_FIELDS, Frequenc
                      Promotion, PromotionKind, Route, Rule)
 
 MAX_CENTS = 999_999_999_999
+PAYMENT_EVENT_FIELDS = {kind: EVENT_FIELDS[kind] for kind in ('due', 'preferred', 'autopay')}
 
 
 def cents(value):
@@ -450,16 +451,62 @@ def quick_payment(obligation_id, token, shown_cents, today=None):
                    [(item, state.remaining)], today=today)
 
 
-def calendar_days(first, last, positions, enabled):
-    events = {}
+def dated_obligation_events(positions, enabled):
     for item, state in positions:
         if item.not_applicable:
             continue
         for kind, (field, label) in EVENT_FIELDS.items():
             on = getattr(item, field)
-            if kind in enabled and on and first <= on <= last:
-                remaining = state.remaining if kind == 'due' and not state.closed else None
-                events.setdefault(on, []).append({'kind': kind, 'type': label, 'item': item, 'remaining': remaining})
+            if kind in enabled and on:
+                open_payment = kind in PAYMENT_EVENT_FIELDS and not state.closed
+                yield on, {
+                    'kind': kind, 'type': label, 'item': item,
+                    'remaining': state.remaining if open_payment else None,
+                    'amount_unknown': open_payment and state.remaining is None,
+                }
+
+
+def payment_event_subtotals(events):
+    subtotals = {}
+    for kind in PAYMENT_EVENT_FIELDS:
+        matches = [event for event in events if event['kind'] == kind]
+        if matches:
+            known = [event['remaining'] for event in matches if event['remaining'] is not None]
+            unknown = sum(event['amount_unknown'] for event in matches)
+            subtotals[kind] = {'cents': sum(known) if known or not unknown else None, 'unknown': unknown}
+    return subtotals
+
+
+def weekly_payment_subtotals(positions):
+    weeks = {}
+    for on, event in dated_obligation_events(positions, PAYMENT_EVENT_FIELDS):
+        monday = on - timedelta(days=on.weekday())
+        weeks.setdefault(monday, []).append(event)
+    for monday, events in sorted(weeks.items()):
+        subtotals = payment_event_subtotals(events)
+        sunday = monday + timedelta(days=min(6, (date.max - monday).days))
+        yield {'start': monday, 'finish': sunday,
+               'amounts': [(kind, subtotals.get(kind)) for kind in PAYMENT_EVENT_FIELDS]}
+
+
+def calendar_days(first, last, positions, enabled):
+    events = {}
+    for on, event in dated_obligation_events(positions, enabled):
+        if first <= on <= last:
+            events.setdefault(on, []).append(event)
     for offset in range((last - first).days + 1):
         day = first + timedelta(days=offset)
-        yield {'date': day, 'events': sorted(events.get(day, []), key=lambda event: (event['kind'], event['item'].label))}
+        day_events = sorted(events.get(day, []), key=lambda event: (event['kind'], event['item'].label))
+        yield {'date': day, 'events': day_events, 'subtotals': calendar_payment_subtotals(day_events)}
+
+
+def calendar_payment_subtotals(events):
+    return [(kind, PAYMENT_EVENT_FIELDS[kind][1], subtotal)
+            for kind, subtotal in payment_event_subtotals(events).items()]
+
+
+def calendar_weeks(days):
+    for offset in range(0, len(days), 7):
+        week = days[offset:offset + 7]
+        events = [event for day in week for event in day['events']]
+        yield {'days': week, 'subtotals': calendar_payment_subtotals(events)}

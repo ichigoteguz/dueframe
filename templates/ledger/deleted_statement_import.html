@@ -3,4 +3,5 @@
 {% block content %}
 <header class="page-head"><div><a class="back" href="{% url 'import_history' %}?status=deleted">‹ Deleted imports</a><h1>Deleted statement import</h1><p>{{ batch.account }} · {{ batch.source }}</p></div></header>
 <form class="panel data-card" method="post" action="{% url 'statement_import_restore' batch.pk %}">{% csrf_token %}<button class="button primary" type="submit">Restore statement import</button></form>
+{% if has_pdf %}<a class="button secondary" href="{% url 'statement_original_delete' batch.pk %}">Delete original PDF</a>{% endif %}
 {% endblock %}

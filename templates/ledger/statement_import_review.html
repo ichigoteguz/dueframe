@@ -3,7 +3,7 @@
 {% block content %}
 <header class="page-head">
   <div><a class="back" href="{% url 'import_history' %}{% if batch.committed_at %}?status=reviewed{% endif %}">‹ Import History</a><h1>{% if batch.origin == 'bank' %}{% if batch.committed_at %}Reviewed bank import{% else %}Review bank import{% endif %}{% elif batch.committed_at %}Reviewed statement{% else %}Review statement import{% endif %}</h1><p>{{ batch.account }} · {{ batch.source }}</p></div>
-  <div class="actions">{% if has_pdf %}<a class="button secondary" href="{% url 'statement_import_download' batch.pk %}">Download original PDF</a>{% endif %}<a class="button secondary" href="{% url 'statement_import_delete' batch.pk %}">Delete statement import</a></div>
+  <div class="actions">{% if has_pdf %}<a class="button secondary" href="{% url 'statement_import_download' batch.pk %}">Download original PDF</a><a class="button secondary" href="{% url 'statement_original_delete' batch.pk %}">Delete original PDF</a>{% endif %}<a class="button secondary" href="{% url 'statement_import_delete' batch.pk %}">Delete statement import</a></div>
 </header>
 {% for error in errors %}<p class="notice" role="alert">{{ error }}</p>{% endfor %}
 {% for warning in batch.warnings %}<p class="notice">{{ warning }}</p>{% endfor %}

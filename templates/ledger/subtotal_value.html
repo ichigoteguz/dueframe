@@ -1,0 +1,1 @@
+{% load ledger_display %}{% if subtotal %}{% if subtotal.cents is not None %}{{ subtotal.cents|money }}{% endif %}{% if subtotal.unknown %}{% if subtotal.cents is not None %} + {% endif %}{{ subtotal.unknown }} unknown{% endif %}{% else %}—{% endif %}

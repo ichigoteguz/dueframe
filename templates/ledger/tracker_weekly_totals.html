@@ -1,0 +1,23 @@
+{% if weekly_totals %}
+<section class="panel totals tracker-weekly-totals">
+  <div class="panel-head"><h2>Weekly subtotals</h2></div>
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr>
+          <th scope="col">Week</th>
+          {% for kind, label in payment_total_labels %}<th scope="col" data-total-display="weekly-{{ kind }}">{{ label }}</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for week in weekly_totals %}
+        <tr>
+          <th scope="row">{{ week.start|date:'M j' }} – {{ week.finish|date:'M j' }}</th>
+          {% for kind, subtotal in week.amounts %}<td data-total-display="weekly-{{ kind }}">{% include 'ledger/subtotal_value.html' %}</td>{% endfor %}
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}

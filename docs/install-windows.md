@@ -82,6 +82,10 @@ To restore a backup instead of creating an owner, copy your backup to `%LOCALAPP
 docker --context desktop-linux compose -p dueframe-manual -f compose.managed.yaml run --rm --no-deps web python manage.py prepare_dueframe_install restore /backups/your-backup.zip
 ```
 
+## Keep Dueframe up to date
+
+Use **About → Updates** after signing in as the owner. The setup wizard registers the updater automatically. If you installed from the Docker ZIP, follow the [manual update enrollment steps](updates.md#windows-packages) after completing HTTPS setup.
+
 ## Troubleshooting
 
 | What you see | What to do |

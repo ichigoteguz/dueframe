@@ -1,0 +1,13 @@
+{% load ledger_display %}
+<article class="metric feature">
+  <p>Cash to pay</p>
+  {% if savings_needed %}
+    <strong>{{ checking_to_pay|money }}</strong>
+    <span>From checking</span>
+    <p>Savings needed {{ savings_needed|money }}</p>
+  {% else %}
+    <strong>{{ cash_to_pay|money }}</strong>
+  {% endif %}
+  <span>{% if savings_needed %}{{ cash_to_pay|money }} total for {% endif %}{{ current|date:'F' }} bills and card payments{% if estimated %} · {{ estimated|money }} estimated{% endif %}</span>
+  {% if cash_to_pay and savings_needed is None %}<span>Checking forecast unavailable</span>{% endif %}
+</article>

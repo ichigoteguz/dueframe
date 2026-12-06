@@ -19,6 +19,10 @@ from .statement_imports import PDF_ACCOUNT_KINDS
 _connection_change = threading.Lock()
 
 
+class BankRenameForm(forms.Form):
+    name = forms.CharField(label='Connection name', max_length=160)
+
+
 class BankPreviewForm(forms.Form):
     bank = forms.ChoiceField(label='Bank account')
     account = forms.ModelChoiceField(label='Matching Dueframe account', queryset=Account.objects.available().filter(
@@ -62,13 +66,23 @@ def bank_connection(request):
     connections = []
     selected_key = request.POST.get('connection')
     form = None
+    rename_form = None
     mappings = []
     error = None
     try:
         if enabled:
             connections = plaid.connections()
         if enabled and request.method == 'POST':
-            if action in ('start', 'finish', 'disconnect'):
+            if action == 'rename':
+                if not any(item.key == selected_key for item in connections):
+                    raise ValidationError('Choose a saved bank connection.')
+                rename_form = BankRenameForm(request.POST, auto_id=f'bank-{selected_key}-%s')
+                if rename_form.is_valid():
+                    with _connection_change:
+                        plaid.rename_connection(selected_key, rename_form.cleaned_data['name'])
+                    messages.success(request, 'Bank connection renamed.')
+                    return redirect('bank_connection')
+            elif action in ('start', 'finish', 'disconnect'):
                 with _connection_change:
                     if action == 'start' and request.POST.get('confirm_trial') == 'yes':
                         if not link:
@@ -87,7 +101,7 @@ def bank_connection(request):
                     else:
                         raise ValidationError('Confirm the requested action and try again.')
                 return redirect('bank_connection')
-            if action in ('accounts', 'preview', 'match'):
+            elif action in ('accounts', 'preview', 'match'):
                 connection = next((item for item in connections if item.key == selected_key), None)
                 if connection is None:
                     raise ValidationError('Choose a saved bank connection.')
@@ -117,7 +131,12 @@ def bank_connection(request):
     except ValidationError as problem:
         error = problem.messages[0]
     return render(request, 'ledger/bank_connection.html', {
-        'enabled': enabled, 'connections': [(item.key, item.name) for item in connections],
+        'enabled': enabled,
+        'connections': [
+            (item.key, item.name, rename_form if rename_form is not None and item.key == selected_key else
+             BankRenameForm(auto_id=f'bank-{item.key}-%s', initial={'name': item.name}))
+            for item in connections
+        ],
         'selected_key': selected_key, 'link': link, 'form': form,
         'refresh': BankRefresh.objects.filter(mode=settings.PLAID_MODE).first() if enabled else None,
         'mappings': mappings, 'error': error, 'sandbox': settings.PLAID_MODE == 'sandbox',

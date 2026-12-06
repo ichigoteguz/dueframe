@@ -5,6 +5,10 @@
   <div><h1>Income</h1><p>Schedule expected deposits and record what reaches each account.</p></div>
   <div class="actions"><a class="button secondary" href="{% url 'forecast' %}">Cash-flow forecast</a><a class="button primary" href="{% url 'income_new' %}">Add income source</a></div>
 </header>
+<form id="paycheck-source" class="panel filters" method="post">{% csrf_token %}
+  {{ paycheck_source_form.paycheck_source.as_field_group }}
+  <button class="button secondary" type="submit">Save paycheck source</button>
+</form>
 <div class="card-grid income-schedules">
 {% for schedule in schedules %}
   <article class="panel data-card">

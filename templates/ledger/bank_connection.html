@@ -21,7 +21,7 @@
 
   {% if connections %}
   <section class="card-grid" aria-label="Connected banks">
-    {% for key, name in connections %}
+    {% for key, name, rename_form in connections %}
     <article class="panel data-card">
       <h2>{{ name }}</h2>
       {% if form and key == selected_key %}
@@ -30,6 +30,10 @@
       {% else %}
         <form method="post">{% csrf_token %}<input type="hidden" name="connection" value="{{ key }}"><button class="button secondary" name="action" value="accounts" type="submit">Load bank accounts</button></form>
       {% endif %}
+      <details{% if rename_form.is_bound %} open{% endif %}>
+        <summary>Rename connection</summary>
+        <form class="form-stack" method="post">{% csrf_token %}<input type="hidden" name="connection" value="{{ key }}">{{ rename_form.as_div }}<button class="button secondary" name="action" value="rename" type="submit">Save name</button></form>
+      </details>
       <details>
         <summary>Disconnect {{ name }}</summary>
         <p>Saved transactions and reviews stay in Dueframe.</p>

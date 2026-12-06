@@ -3,12 +3,14 @@ import uuid
 from datetime import date, timedelta
 
 from django.contrib import messages
+from django import forms
+from django.conf import settings
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.views import LoginView
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
-from django.db import transaction
+from django.db import OperationalError, connection, transaction
 from django.db.models import Prefetch, Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -16,21 +18,27 @@ from django.urls import reverse
 from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
-from .forecast import active_savings_transfers, cash_forecast, checking_deposit_forecast, income_dates, upcoming_income
+from .forecast import (active_savings_transfers, cash_forecast, income_dates, next_expected_deposit,
+                       overview_checking_projection, upcoming_income)
 from .forms import (AccountForm, AllocationsFormSet, CardStatementForm, IncomeReceiptForm, IncomeScheduleForm,
                     JsonUploadForm, ObligationForm, PaymentForm, PromotionForm, QuickAmountForm, RuleForm,
                     SavingsTransferForm)
 from .models import (Account, AccountKind, Allocation, BalanceSnapshot, CardStatement, CustomAccountKind, Definition,
                      DepositSavingsTransfer, EVENT_FIELDS, IncomeReceipt, IncomeSchedule, ImportBatch, ImportBinding,
                      ImportEntry, Institution, Obligation, Payment, PaymentState, Promotion, Route, Rule,
-                     SavingsTransferRule)
+                     SavingsTransferRule, TrackerPreferences)
 from .navigation import return_location
 from .portability import csv_export, json_export, json_import
-from .services import (TRANSITIONS, active_obligations, advance_payment, calendar_days, dollars, generate_through,
-                       linked_promotion_schedule, month_of, obligation_positions, planning_obligations, position,
-                       promotion_payoff, quick_payment, record_payment, refresh_future, shift_month, totals, valid_month)
+from .services import (PAYMENT_EVENT_FIELDS, TRANSITIONS, active_obligations, advance_payment, calendar_days,
+                       calendar_weeks, dollars, generate_through, linked_promotion_schedule, month_of,
+                       obligation_positions, planning_obligations, position, promotion_payoff, quick_payment,
+                       record_payment, refresh_future, shift_month, totals, valid_month, weekly_payment_subtotals)
 from .setup_review import REVIEW_STEPS, resolve_import_entry, review_queues, tracker_source
-from .workbook import MAX_UPLOAD, load_workbook_snapshot
+from .statement_views import delete_original
+from .workbook import MAX_UPLOAD, load_workbook_snapshot, workbook_path
+
+
+PAYMENT_TOTAL_LABELS = [(kind, label) for kind, (_, label) in PAYMENT_EVENT_FIELDS.items()]
 
 
 class OwnerLoginView(LoginView):
@@ -68,6 +76,13 @@ def tracker_url(month):
     return f'{reverse("tracker")}?month={month:%Y-%m}'
 
 
+def destination_account_filter(request, obligations):
+    accounts = Account.objects.filter(pk__in=obligations.order_by().values('account_id'))
+    selected = request.GET.get('account')
+    chosen = next((account.pk for account in accounts if str(account.pk) == selected), None) if selected else None
+    return {'destination_accounts': accounts, 'chosen_account': chosen}
+
+
 def form_error(form, error):
     for message in error.messages:
         form.add_error(None, message)
@@ -94,15 +109,18 @@ def dashboard(request):
     groups = totals(monthly)
     cash_known = groups[Route.CASH]['confirmed'] + groups[Route.SETTLEMENT]['confirmed']
     estimated = groups[Route.CASH]['estimate'] + groups[Route.SETTLEMENT]['estimate']
+    cash_to_pay = cash_known + estimated
+    expected_deposits, savings_needed = overview_checking_projection(today, today + timedelta(days=29), monthly)
     open_unknown = sum(group['unknown'] + group['review'] for group in groups.values())
     done = sum(state.closed for _, state in monthly)
     return render(request, 'ledger/dashboard.html', {
         'today': today, 'current': current, 'monthly_count': len(monthly), 'done': done,
         'progress': round(done * 100 / len(monthly)) if monthly else 0,
-        'cash_to_pay': cash_known + estimated, 'cash_known': cash_known, 'estimated': estimated, 'open_unknown': open_unknown,
+        'cash_to_pay': cash_to_pay, 'checking_to_pay': cash_to_pay - savings_needed if savings_needed is not None else None,
+        'savings_needed': savings_needed, 'estimated': estimated, 'open_unknown': open_unknown,
         'overdue': overdue[:6], 'overdue_count': len(overdue), 'upcoming': upcoming[:8],
         'closing': closing, 'needs_amount': needs_amount[:6], 'pending': pending.select_related('destination')[:6],
-        'expected_deposits': checking_deposit_forecast(today, today + timedelta(days=29)),
+        'expected_deposits': expected_deposits,
         'groups': summary_groups(monthly), 'has_accounts': Account.objects.available().exists(),
         'has_setup_review': any(queue.exists() for queue in review_queues().values()),
     })
@@ -112,9 +130,15 @@ def dashboard(request):
 @require_safe
 def tracker(request):
     today = timezone.localdate()
+    paycheck_source = TrackerPreferences.current().paycheck_source
+    payday = next_expected_deposit(paycheck_source, today) if paycheck_source else None
     current = valid_month(request.GET.get('month'), month_of(today))
     ensure_months(current)
-    items = active_obligations().filter(billing_month=current, not_applicable=False)
+    obligations = active_obligations().filter(not_applicable=False)
+    destination = destination_account_filter(request, obligations)
+    items = obligations.filter(billing_month=current)
+    if destination['chosen_account'] is not None:
+        items = items.filter(account_id=destination['chosen_account'])
     route = request.GET.get('route', '')
     if route in Route.values:
         items = items.filter(route=route)
@@ -131,10 +155,21 @@ def tracker(request):
         if raw_status == 'review' and not (item.source_unverified or state.target is None and not state.closed):
             continue
         pending = any(a.payment.state in (PaymentState.PROCESSING, PaymentState.SCHEDULED) for a in item.allocations.all())
-        rows.append({'item': item, 'state': state, 'token': uuid.uuid4(), 'can_quick': state.remaining and not pending})
+        due_by_payday = bool(payday and item.due_on and today <= item.due_on <= payday and not state.closed)
+        rows.append({'item': item, 'state': state, 'token': uuid.uuid4(), 'can_quick': state.remaining and not pending,
+                     'due_by_payday': due_by_payday})
+    positions = [(row['item'], row['state']) for row in rows]
+    groups = summary_groups(positions)
+    grand_total = {
+        'cents': sum(group['confirmed'] + group['estimate'] for group in groups),
+        'unknown': sum(group['unknown'] + group['review'] for group in groups),
+    }
     return render(request, 'ledger/tracker.html', {
+        **destination,
+        'paycheck_source': paycheck_source, 'payday': payday,
         'current': current, 'previous': shift_month(current, -1), 'next_month': shift_month(current, 1),
-        'rows': rows, 'groups': summary_groups([(row['item'], row['state']) for row in rows]),
+        'rows': rows, 'groups': groups, 'grand_total': grand_total,
+        'weekly_totals': list(weekly_payment_subtotals(positions)), 'payment_total_labels': PAYMENT_TOTAL_LABELS,
         'chosen_route': route, 'chosen_sort': sort, 'chosen_status': raw_status, 'routes': Route.choices,
     })
 
@@ -162,18 +197,30 @@ def schedule(request):
         selected = current if month_of(today) != current else today
         previous, following = shift_month(current, -1), shift_month(current, 1)
     ensure_months(shift_month(month_of(last), 2))
+    obligations = planning_obligations().filter(not_applicable=False)
+    destination = destination_account_filter(request, obligations)
+    chosen_account = destination['chosen_account']
     enabled = set(request.GET.getlist('event')) & EVENT_FIELDS.keys() if 'filter' in request.GET else set(EVENT_FIELDS)
     matching = Q()
     for key in enabled:
         field, _ = EVENT_FIELDS[key]
         matching |= Q(**{f'{field}__range': (start, last)})
-    items = planning_obligations().filter(matching) if enabled else []
+    if chosen_account is not None:
+        obligations = obligations.filter(account_id=chosen_account)
+    items = obligations.filter(matching) if enabled else []
     days = list(calendar_days(start, last, obligation_positions(items, today), enabled))
+    agenda_days = [day for day in days if day['events'] and (weekly or month_of(day['date']) == current)]
     filter_params = ''.join(f'&event={kind}' for kind in EVENT_FIELDS if kind in enabled)
+    if chosen_account is not None:
+        filter_params += f'&account={chosen_account}'
     return render(request, 'ledger/calendar.html', {
-        'days': days, 'current': month_of(selected), 'weekly': weekly, 'start': start, 'finish': last,
+        **destination,
+        'days': days, 'weeks': list(calendar_weeks(days)), 'agenda_days': agenda_days,
+        'current': month_of(selected), 'weekly': weekly,
+        'start': start, 'finish': last,
         'previous': previous, 'following': following, 'today': today, 'selected': selected,
         'event_types': [(key, label, key in enabled) for key, (_, label) in EVENT_FIELDS.items()],
+        'payment_total_labels': PAYMENT_TOTAL_LABELS,
         'filter_params': f'&filter=1{filter_params}',
     })
 
@@ -617,12 +664,25 @@ def forecast(request):
                                                    'end': end, 'window': window, 'windows': windows.values()})
 
 
+class PaycheckSourceForm(forms.Form):
+    paycheck_source = forms.ModelChoiceField(label='Paycheck source', queryset=IncomeSchedule.objects.all(),
+                                            required=False, empty_label='No paycheck source')
+
+
 @login_required
-@require_safe
+@require_http_methods(['GET', 'POST'])
 def income(request):
     today = timezone.localdate()
+    preferences = TrackerPreferences.current()
+    form = PaycheckSourceForm(request.POST if request.method == 'POST' else None,
+                              initial={'paycheck_source': preferences.paycheck_source_id})
+    if request.method == 'POST' and form.is_valid():
+        TrackerPreferences.objects.update_or_create(pk=1, defaults={'paycheck_source': form.cleaned_data['paycheck_source']})
+        messages.success(request, 'Paycheck source saved.')
+        return redirect(reverse('income', fragment='paycheck-source'))
     return render(request, 'ledger/income.html', {
         'schedules': IncomeSchedule.objects.select_related('account'), 'today': today,
+        'paycheck_source_form': form,
         'upcoming': upcoming_income(today - timedelta(days=30), today + timedelta(days=30)),
         'receipts': IncomeReceipt.objects.select_related('account', 'schedule', 'savings_transfer__destination')[:30],
         'transfers': SavingsTransferRule.objects.select_related('source', 'destination'),
@@ -721,7 +781,8 @@ def import_review(request, digest):
         sheet, candidates = load_workbook_snapshot(digest)
     except ValidationError:
         sheet, candidates = None, []
-    committed = {entry.cell: entry for entry in batch.entries.select_related('obligation')}
+    saved_entries = list(batch.entries.select_related('obligation').order_by('pk'))
+    committed = {entry.cell: entry for entry in saved_entries}
     for candidate in candidates:
         if account_entry := committed.get(candidate.account_cell):
             candidate.header_conflict = account_entry.disposition == 'header-conflict'
@@ -736,7 +797,18 @@ def import_review(request, digest):
                     entry['result'] = 'Amount reviewed'
     counts = {kind: sum(entry['kind'] == kind for item in candidates for entry in item.tracker)
               for kind in ('paid', 'amount', 'blank', 'unknown')}
-    return render(request, 'ledger/import_review.html', {'candidates': candidates, 'counts': counts, 'sheet': sheet})
+    return render(request, 'ledger/import_review.html', {
+        'batch': batch, 'candidates': candidates, 'counts': counts, 'sheet': sheet,
+        'has_workbook': workbook_path(digest).is_file(),
+        'saved_entries': saved_entries,
+    })
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+def delete_original_workbook(request, digest):
+    get_object_or_404(ImportBatch, digest=digest)
+    return delete_original(request, workbook_path(digest), 'workbook', reverse('import_review', args=[digest]))
 
 
 @login_required
@@ -751,4 +823,10 @@ def export_data(request, kind):
 
 @require_safe
 def health(request):
+    if settings.UPDATE_DIR:
+        try:
+            with connection.cursor() as cursor:
+                cursor.execute('SELECT 1 FROM django_migrations LIMIT 1')
+        except OperationalError:
+            return HttpResponse('Database unavailable', status=503, content_type='text/plain')
     return HttpResponse('ok', content_type='text/plain')

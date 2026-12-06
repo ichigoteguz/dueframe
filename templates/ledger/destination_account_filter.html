@@ -1,0 +1,9 @@
+{% load l10n %}
+<label>Destination account
+  <select name="account">
+    <option value="">All accounts</option>
+    {% for account in destination_accounts %}
+    <option value="{{ account.pk|unlocalize }}"{% if account.pk == chosen_account %} selected{% endif %}>{{ account }}</option>
+    {% endfor %}
+  </select>
+</label>

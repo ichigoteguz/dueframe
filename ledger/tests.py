@@ -19,10 +19,11 @@ from django.test import Client, TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from .forecast import cash_forecast, income_dates
+from .forecast import cash_forecast, income_dates, upcoming_income
 from .models import (Account, Allocation, CardStatement, CustomAccountKind, Definition, DepositSavingsTransfer, Frequency,
                      IncomeReceipt, IncomeSchedule, ImportBatch, ImportBinding, ImportEntry, Obligation, Payment,
-                     PaymentState, Promotion, PromotionKind, Route, Rule, SavingsTransferRule)
+                     PaymentState, Promotion, PromotionKind, Route, Rule, SavingsTransferRule, TransactionEntry,
+                     TransactionKind)
 from .portability import create_backup, json_export, json_import, restore_backup
 from .review_fixtures import synthetic_workbook
 from .services import (advance_payment, generate_through, month_of, position, promotion_payoff, quick_payment, record_payment,
@@ -113,6 +114,84 @@ class ForecastTests(TestCase):
             Account.objects.create(name='Checking without a balance', kind='checking')
             self.assertContains(self.client.get(reverse('dashboard')), 'Checking forecast unavailable', count=2)
 
+    def test_overview_cash_to_pay_uses_checking_first_when_it_covers_payments(self):
+        savings = Account.objects.create(name='Synthetic savings', kind='savings', balance_cents=80000,
+                                         balance_as_of=self.today)
+        Account.objects.create(name='Second checking', kind='checking', balance_cents=6000, balance_as_of=self.today)
+        bill = self.bill('Synthetic bill', 15000, self.today, funding=savings)
+        self.client.force_login(self.owner)
+        with patch('django.utils.timezone.localdate', return_value=self.today):
+            page = self.client.get(reverse('dashboard'))
+        self.assertEqual((page.context['checking_to_pay'], page.context['savings_needed']), (15000, 0))
+        self.assertContains(page, '<strong>$150.00</strong>', html=True)
+        self.assertNotContains(page, 'Savings needed')
+        bill.refresh_from_db()
+        self.assertEqual(bill.funding, savings)
+
+    def test_overview_cash_to_pay_shows_savings_needed_before_payday(self):
+        savings = Account.objects.create(name='Synthetic savings', kind='savings', balance_cents=100000,
+                                         balance_as_of=self.today)
+        self.bill('Synthetic bill before payday', 15000, self.today)
+        self.bill('Synthetic bill after payday', 8000, self.today + timedelta(days=1), route=Route.CASH)
+        self.bill('Synthetic card-funded purchase', 9000, self.today, route=Route.CARD)
+        IncomeSchedule.objects.create(name='Synthetic checking payday', account=self.bank, first_on=self.today,
+                                      frequency=IncomeSchedule.ONCE, net_cents=20000)
+        IncomeSchedule.objects.create(name='Synthetic savings deposit', account=savings, first_on=self.today,
+                                      frequency=IncomeSchedule.ONCE, net_cents=25000)
+        self.client.force_login(self.owner)
+        with patch('django.utils.timezone.localdate', return_value=self.today):
+            page = self.client.get(reverse('dashboard'))
+        self.assertEqual((page.context['cash_to_pay'], page.context['checking_to_pay'], page.context['savings_needed']),
+                         (23000, 18000, 5000))
+        self.assertContains(page, '<strong>$180.00</strong>', html=True)
+        self.assertContains(page, 'Savings needed $50.00')
+        self.assertContains(page, '$230.00 total for November bills and card payments')
+
+    def test_overview_cash_to_pay_uses_scheduled_dates_and_projected_savings_transfers(self):
+        self.bank.balance_cents = 4000
+        self.bank.save(update_fields=['balance_cents'])
+        savings = Account.objects.create(name='Synthetic savings', kind='savings')
+        SavingsTransferRule.objects.create(source=self.bank, destination=savings, percent=Decimal('30'),
+                                           starts_on=self.today)
+        IncomeSchedule.objects.create(name='Synthetic payday', account=self.bank, first_on=self.today,
+                                      frequency=IncomeSchedule.ONCE, net_cents=10000,
+                                      participates_in_savings_transfers=True)
+        bill = self.bill('Synthetic bill', 16000, self.today + timedelta(days=1))
+        posted = Payment(destination=self.card, funding=self.bank, amount_cents=2000, state=PaymentState.POSTED,
+                         posted_on=self.today)
+        scheduled = Payment(destination=self.card, funding=self.bank, amount_cents=6000, state=PaymentState.SCHEDULED,
+                            scheduled_on=self.today)
+        self.client.force_login(self.owner)
+        with patch('django.utils.timezone.localdate', return_value=self.today):
+            record_payment(posted, [(bill, 2000)], self.today)
+            record_payment(scheduled, [(bill, 6000)], self.today)
+            page = self.client.get(reverse('dashboard'))
+        self.assertEqual((page.context['cash_to_pay'], page.context['checking_to_pay'], page.context['savings_needed']),
+                         (14000, 11000, 3000))
+
+    def test_overview_cash_to_pay_keeps_total_when_checking_forecast_is_unavailable(self):
+        bill = self.bill('Synthetic bill', 14000, self.today + timedelta(days=1))
+        IncomeSchedule.objects.create(name='Synthetic payday', account=self.bank, first_on=self.today,
+                                      frequency=IncomeSchedule.ONCE)
+        self.client.force_login(self.owner)
+        with patch('django.utils.timezone.localdate', return_value=self.today):
+            page = self.client.get(reverse('dashboard'))
+            self.assertEqual(page.context['cash_to_pay'], 14000)
+            self.assertIsNone(page.context['savings_needed'])
+            self.assertContains(page, 'Checking forecast unavailable')
+            self.assertNotContains(page, 'Savings needed')
+
+            IncomeSchedule.objects.all().delete()
+            bill.due_on = None
+            bill.save(update_fields=['due_on'])
+            self.assertIsNone(self.client.get(reverse('dashboard')).context['savings_needed'])
+
+            bill.due_on = self.today
+            bill.save(update_fields=['due_on'])
+            self.bank.balance_as_of = None
+            self.bank.save(update_fields=['balance_as_of'])
+            self.assertIsNone(self.client.get(reverse('dashboard')).context['savings_needed'])
+
     def test_forecast_detects_shortfall_before_deposit_and_counts_a_split_payment_once(self):
         payday = self.today + timedelta(days=3)
         IncomeSchedule.objects.create(name='Synthetic payday', account=self.bank, first_on=payday, net_cents=20000)
@@ -175,6 +254,94 @@ class ForecastTests(TestCase):
         self.bank.balance_cents = 32100
         self.bank.save(update_fields=['balance_as_of', 'balance_cents'])
         self.assertEqual(cash_forecast(self.today, self.today)[0][0]['opening'], 32100)
+
+    def test_posted_income_replaces_an_early_deposit_in_every_forecast(self):
+        self.bank.balance_as_of = self.today - timedelta(days=1)
+        self.bank.save(update_fields=['balance_as_of'])
+        payday = self.today + timedelta(days=3)
+        next_payday = payday + timedelta(days=7)
+        schedule = IncomeSchedule.objects.create(name='Synthetic payroll', account=self.bank, first_on=payday,
+                                                 net_cents=25000, participates_in_savings_transfers=True)
+        savings = Account.objects.create(name='Synthetic savings', kind='savings')
+        SavingsTransferRule.objects.create(source=self.bank, destination=savings, percent=Decimal('10'),
+                                           starts_on=self.today)
+        self.client.force_login(self.owner)
+        with patch('django.utils.timezone.localdate', return_value=self.today):
+            result = self.client.post(reverse('transaction_new'), {
+                'posted_on': self.today.isoformat(), 'account': self.bank.pk, 'description': 'Synthetic paycheck',
+                'amount': '225', 'kind': TransactionKind.EARNED,
+            })
+            self.assertEqual(result.status_code, 302)
+            income = self.client.get(reverse('income'))
+            self.assertNotIn((schedule, payday), income.context['upcoming'])
+            self.assertIn((schedule, next_payday), income.context['upcoming'])
+            overview = self.client.get(reverse('dashboard'))
+            self.assertNotIn(payday, [on for _, on, _ in overview.context['expected_deposits']])
+            self.assertEqual(overview.context['expected_deposits'][0], (schedule, next_payday, 57500))
+
+        report = cash_forecast(self.today, next_payday)[0][0]
+        self.assertEqual(report['opening'], 32500)
+        self.assertEqual([(flow.on, flow.cents) for flow, _, _ in report['rows']],
+                         [(next_payday, 25000), (next_payday, -2500)])
+        self.bank.balance_as_of = self.today
+        self.bank.balance_cents = 32500
+        self.bank.save(update_fields=['balance_as_of', 'balance_cents'])
+        self.assertEqual(cash_forecast(self.today, next_payday)[0][0]['opening'], 32500)
+        self.assertFalse(IncomeReceipt.objects.exists())
+
+    def test_only_close_posted_income_clears_a_late_expected_deposit(self):
+        past_payday = self.today - timedelta(days=2)
+        payroll = IncomeSchedule.objects.create(name='Late payroll', account=self.bank, first_on=past_payday,
+                                                net_cents=20000)
+        for name, offset, cents in (('Too far', 4, 30000), ('Too different', 1, 40000), ('Refund', 1, 50000),
+                                    ('Other account', 1, 60000), ('Future transaction', 1, 70000), ('Unknown', 1, None)):
+            IncomeSchedule.objects.create(name=name, account=self.bank, frequency=IncomeSchedule.ONCE,
+                                          first_on=self.today + timedelta(days=offset), net_cents=cents)
+        savings = Account.objects.create(name='Other account', kind='savings')
+        for amount, kind, account, on in (
+            (20500, TransactionKind.OTHER_INCOME, self.bank, self.today),
+            (30000, TransactionKind.EARNED, self.bank, self.today),
+            (35999, TransactionKind.EARNED, self.bank, self.today),
+            (50000, TransactionKind.REFUND, self.bank, self.today),
+            (60000, TransactionKind.EARNED, savings, self.today),
+            (70000, TransactionKind.EARNED, self.bank, self.today + timedelta(days=1)),
+        ):
+            TransactionEntry.objects.create(account=account, posted_on=on, description='Synthetic transaction',
+                                            kind=kind, amount_cents=amount)
+        with patch('django.utils.timezone.localdate', return_value=self.today):
+            deposits = upcoming_income(past_payday, self.today + timedelta(days=5))
+        self.assertEqual(len(deposits), 7)
+        self.assertEqual([on for source, on in deposits if source == payroll], [past_payday + timedelta(days=7)])
+
+    def test_posted_income_matches_once_and_respects_explicit_receipts(self):
+        self.bank.balance_as_of = self.today - timedelta(days=2)
+        self.bank.save(update_fields=['balance_as_of'])
+        payday = self.today + timedelta(days=1)
+        first = IncomeSchedule.objects.create(name='First payroll', account=self.bank, first_on=payday,
+                                              net_cents=20000)
+        second = IncomeSchedule.objects.create(name='Second payroll', account=self.bank, first_on=payday,
+                                               net_cents=20000)
+        entry = TransactionEntry.objects.create(account=self.bank, posted_on=self.today, description='Synthetic payroll',
+                                               kind=TransactionKind.EARNED, amount_cents=20000)
+        self.assertEqual(cash_forecast(self.today, payday)[0][0]['income'], 40000)
+
+        second.net_cents = 21000
+        second.save(update_fields=['net_cents'])
+        TransactionEntry.objects.create(account=self.bank, posted_on=self.today - timedelta(days=1),
+                                        description='Another synthetic transaction', kind=TransactionKind.EARNED,
+                                        amount_cents=20000)
+        report = cash_forecast(self.today, payday)[0][0]
+        self.assertEqual((report['opening'], report['income']), (30000, 21000))
+        self.assertEqual([flow.label for flow, _, _ in report['rows']], [second.name])
+
+        receipt = IncomeReceipt.objects.create(schedule=first, account=self.bank, expected_on=payday,
+                                              received_on=self.today, net_cents=20000)
+        report = cash_forecast(self.today, payday)[0][0]
+        self.assertEqual((report['opening'], report['income']), (30000, 21000))
+        entry.receipt = receipt
+        entry.save(update_fields=['receipt'])
+        report = cash_forecast(self.today, payday)[0][0]
+        self.assertEqual((report['opening'], report['income']), (30000, 21000))
 
     def test_monthly_income_clamps_dates_and_round_trips_receipts(self):
         schedule = IncomeSchedule.objects.create(name='Synthetic monthly', account=self.bank, frequency=Frequency.MONTHLY,
@@ -768,6 +935,200 @@ class LedgerTests(TestCase):
         self.assertContains(self.client.get(reverse('calendar'), {'view': 'week'}), 'Synthetic bill')
         self.assertNotContains(self.client.get(reverse('calendar'), {'filter': '1'}), 'Synthetic bill')
         self.assertEqual(Client(enforce_csrf_checks=True).post(reverse('login'), {}).status_code, 403)
+
+    def test_tracker_filters_totals_by_destination_and_keeps_account_across_months(self):
+        self.client.force_login(get_user_model().objects.create_user('owner'))
+        today = date(2027, 2, 15)
+        fields = {'billing_month': month_of(today), 'due_on': today, 'route': Route.SETTLEMENT}
+        matching = Obligation.objects.create(account=self.issuer, funding=self.bank, label='Synthetic card payment',
+                                              confirmed_cents=3000, **fields)
+        funding_match = Obligation.objects.create(account=self.bank, funding=self.issuer, label='Synthetic transfer',
+                                                   confirmed_cents=6000, **fields)
+        Obligation.objects.create(account=self.issuer, label='Synthetic completed bill', confirmed_cents=0, **fields)
+        Obligation.objects.create(account=self.issuer, label='Synthetic skipped bill', confirmed_cents=9000,
+                                  not_applicable=True, **fields)
+        self.issuer.active = False
+        self.issuer.save(update_fields=['active'])
+        tracker = reverse('tracker')
+        params = {'month': '2027-02', 'route': Route.SETTLEMENT, 'status': 'open', 'sort': 'name'}
+
+        with patch('ledger.views.timezone.localdate', return_value=today):
+            page = self.client.get(tracker, {**params, 'account': self.issuer.pk})
+            self.assertEqual([row['item'] for row in page.context['rows']], [matching])
+            group = next(group for group in page.context['groups'] if group['route'] == Route.SETTLEMENT)
+            self.assertEqual(group['confirmed'], 3000)
+            self.assertContains(page, f'<option value="{self.issuer.pk}" selected>{self.issuer}</option>')
+            for month in ('2027-01', '2027-03'):
+                self.assertContains(page, f'?month={month}&amp;route=settlement&amp;status=open&amp;sort=name'
+                                          f'&amp;account={self.issuer.pk}')
+            empty = self.client.get(tracker, {**params, 'month': '2027-03', 'account': self.issuer.pk})
+            self.assertEqual(empty.context['rows'], [])
+            self.assertEqual(empty.context['chosen_account'], self.issuer.pk)
+            for account in ('', 'invalid'):
+                unfiltered = self.client.get(tracker, {**params, 'account': account})
+                self.assertEqual({row['item'] for row in unfiltered.context['rows']}, {matching, funding_match})
+
+    def test_tracker_grand_total_counts_once_and_weekly_totals_follow_payment_dates(self):
+        self.client.force_login(get_user_model().objects.create_user('owner'))
+        today = date(2027, 2, 15)
+        fields = {'billing_month': month_of(today), 'account': self.issuer, 'funding': self.bank, 'route': Route.SETTLEMENT}
+        partial = Obligation.objects.create(
+            label='Synthetic partial payment', due_on=today, preferred_on=date(2027, 2, 14), autopay_on=today,
+            confirmed_cents=8000, **fields,
+        )
+        record_payment(self.payment(2000, PaymentState.POSTED), [(partial, 2000)])
+        Obligation.objects.create(label='Synthetic estimate', due_on=date(2027, 2, 21), expected_cents=7000, **fields)
+        Obligation.objects.create(label='Synthetic undated bill', confirmed_cents=1000, **fields)
+        Obligation.objects.create(label='Synthetic amount review', autopay_on=date(2027, 3, 1),
+                                  expected_cents=9000, source_unverified=True, **fields)
+        Obligation.objects.create(label='Synthetic skipped bill', due_on=today, confirmed_cents=9900,
+                                  not_applicable=True, **fields)
+        Obligation.objects.create(label='Synthetic other destination', billing_month=month_of(today), account=self.bank,
+                                  route=Route.SETTLEMENT, due_on=today, confirmed_cents=2500)
+        Obligation.objects.create(label='Synthetic other route', billing_month=month_of(today), account=self.issuer,
+                                  route=Route.CASH, due_on=today, confirmed_cents=3000)
+
+        with patch('ledger.views.timezone.localdate', return_value=today):
+            page = self.client.get(reverse('tracker'), {
+                'month': '2027-02', 'account': self.issuer.pk, 'route': Route.SETTLEMENT, 'status': 'open',
+            })
+        self.assertEqual(page.context['grand_total'], {'cents': 14000, 'unknown': 1})
+        weeks = page.context['weekly_totals']
+        self.assertEqual([(week['start'], week['finish']) for week in weeks], [
+            (date(2027, 2, 8), date(2027, 2, 14)),
+            (date(2027, 2, 15), date(2027, 2, 21)),
+            (date(2027, 3, 1), date(2027, 3, 7)),
+        ])
+        self.assertEqual([dict(week['amounts']) for week in weeks], [
+            {'due': None, 'preferred': {'cents': 6000, 'unknown': 0}, 'autopay': None},
+            {'due': {'cents': 13000, 'unknown': 0}, 'preferred': None, 'autopay': {'cents': 6000, 'unknown': 0}},
+            {'due': None, 'preferred': None, 'autopay': {'cents': None, 'unknown': 1}},
+        ])
+        self.assertContains(page, '<dd>$140.00 + 1 unknown</dd>', html=True)
+        for option in ('grand', 'weekly-due', 'weekly-preferred', 'weekly-autopay', 'routes'):
+            self.assertContains(page, f'value="{option}" checked')
+            self.assertContains(page, f'data-total-display="{option}"')
+
+    def test_calendar_combines_destination_and_event_filters_in_month_and_week_views(self):
+        self.client.force_login(get_user_model().objects.create_user('owner'))
+        today = date(2027, 2, 15)
+        fields = {'billing_month': month_of(today), 'due_on': today, 'closes_on': today + timedelta(days=1)}
+        matching = Obligation.objects.create(account=self.issuer, funding=self.bank, label='Synthetic card payment',
+                                              confirmed_cents=3000, **fields)
+        Obligation.objects.create(account=self.bank, funding=self.issuer, label='Synthetic transfer',
+                                  confirmed_cents=6000, **fields)
+        Obligation.objects.create(account=self.issuer, label='Synthetic skipped bill', not_applicable=True, **fields)
+        calendar = reverse('calendar')
+        params = {'filter': '1', 'event': 'due', 'account': self.issuer.pk}
+        suffix = f'&amp;filter=1&amp;event=due&amp;account={self.issuer.pk}'
+
+        with patch('ledger.views.timezone.localdate', return_value=today):
+            for view, links in (
+                ({'month': '2027-02'}, ('month=2027-01', 'month=2027-03', 'month=2027-02',
+                                      'view=week&amp;on=2027-02-15')),
+                ({'view': 'week', 'on': '2027-02-15'}, ('view=week&amp;on=2027-02-08', 'view=week&amp;on=2027-02-22',
+                                                      'view=week&amp;on=2027-02-15', 'month=2027-02')),
+            ):
+                with self.subTest(view=view):
+                    page = self.client.get(calendar, {**view, **params})
+                    events = [event for day in page.context['days'] for event in day['events']]
+                    self.assertEqual([(event['item'], event['kind']) for event in events], [(matching, 'due')])
+                    self.assertContains(page, f'<option value="{self.issuer.pk}" selected>{self.issuer}</option>')
+                    for link in links:
+                        self.assertContains(page, f'href="?{link}{suffix}"')
+            all_events = self.client.get(calendar, {'account': self.issuer.pk})
+            events = [event for day in all_events.context['days'] for event in day['events']]
+            self.assertEqual([(event['item'], event['kind']) for event in events], [(matching, 'due'), (matching, 'close')])
+            self.assertContains(self.client.get(calendar, {**params, 'account': ''}), 'Synthetic transfer')
+            self.assertNotContains(self.client.get(calendar, {**params, 'event': []}), matching.label)
+
+    def test_calendar_shows_remaining_amounts_and_separate_daily_subtotals(self):
+        self.client.force_login(get_user_model().objects.create_user('owner'))
+        today = date(2027, 2, 15)
+        tomorrow = today + timedelta(days=1)
+        fields = {'billing_month': month_of(today), 'account': self.issuer, 'funding': self.bank, 'route': Route.SETTLEMENT}
+        partial = Obligation.objects.create(label='Synthetic partial payment', due_on=today, preferred_on=today,
+                                            autopay_on=today, confirmed_cents=6500, interest_target_cents=5000, **fields)
+        record_payment(self.payment(800, PaymentState.POSTED), [(partial, 800)])
+        Obligation.objects.create(label='Synthetic due bill', due_on=today, confirmed_cents=2000, **fields)
+        Obligation.objects.create(label='Synthetic preferred estimate', preferred_on=today, expected_cents=1250, **fields)
+        Obligation.objects.create(label='Synthetic unknown autopay', autopay_on=today, preferred_on=tomorrow, **fields)
+        Obligation.objects.create(label='Synthetic closed bill', due_on=today, preferred_on=today,
+                                  autopay_on=today, legacy_complete=True, expected_cents=9000, **fields)
+        Obligation.objects.create(label='Synthetic statement', closes_on=today, confirmed_cents=1000, **fields)
+        Obligation.objects.create(label='Synthetic other account', billing_month=month_of(today), account=self.bank,
+                                  autopay_on=today, confirmed_cents=90000)
+        calendar = reverse('calendar')
+
+        with patch('ledger.views.timezone.localdate', return_value=today):
+            for view in ({'month': '2027-02'}, {'view': 'week', 'on': today.isoformat()}):
+                with self.subTest(view=view):
+                    page = self.client.get(calendar, {**view, 'account': self.issuer.pk})
+                    days = {day['date']: day for day in page.context['days']}
+                    self.assertEqual(days[today]['subtotals'], [
+                        ('due', 'Due', {'cents': 6200, 'unknown': 0}),
+                        ('preferred', 'Preferred payment', {'cents': 5450, 'unknown': 0}),
+                        ('autopay', 'Autopay', {'cents': 4200, 'unknown': 1}),
+                    ])
+                    self.assertEqual(days[tomorrow]['subtotals'], [
+                        ('preferred', 'Preferred payment', {'cents': None, 'unknown': 1}),
+                    ])
+                    self.assertEqual(days[today + timedelta(days=2)]['subtotals'], [])
+                    self.assertContains(page, '<strong>Preferred payment · $42.00</strong>')
+                    self.assertContains(page, '<strong>Autopay · $42.00</strong>')
+                    self.assertContains(page, '<strong>Autopay · Amount unknown</strong>')
+                    self.assertContains(page, '<strong>Statement close</strong>')
+                    self.assertContains(page, '<dd>$42.00 + 1 unknown</dd>', count=3, html=True)
+                    self.assertContains(page, '<dd>1 unknown</dd>', count=2, html=True)
+                    for option in ('daily-due', 'daily-preferred', 'daily-autopay'):
+                        self.assertContains(page, f'value="{option}" checked')
+                        self.assertContains(page, f'data-total-display="{option}"')
+            filtered = self.client.get(calendar, {'filter': '1', 'event': 'autopay'})
+            day = next(day for day in filtered.context['days'] if day['date'] == today)
+            self.assertEqual(day['subtotals'], [('autopay', 'Autopay', {'cents': 94200, 'unknown': 1})])
+
+    def test_calendar_weekly_subtotals_match_visible_events_in_month_and_week_views(self):
+        self.client.force_login(get_user_model().objects.create_user('owner'))
+        today = date(2027, 5, 1)
+        sunday = date(2027, 5, 2)
+        monday = date(2027, 5, 3)
+        fields = {'billing_month': month_of(today), 'account': self.issuer}
+        Obligation.objects.create(label='Synthetic April bill', billing_month=date(2027, 4, 1),
+                                  account=self.issuer, due_on=date(2027, 4, 29), confirmed_cents=4000)
+        Obligation.objects.create(label='Synthetic May bill', due_on=today, preferred_on=sunday,
+                                  autopay_on=sunday, confirmed_cents=6000, **fields)
+        Obligation.objects.create(label='Synthetic unknown autopay', autopay_on=sunday, **fields)
+        Obligation.objects.create(label='Synthetic next week', due_on=monday, confirmed_cents=3000, **fields)
+        Obligation.objects.create(label='Synthetic excluded destination', billing_month=month_of(today),
+                                  account=self.bank, due_on=today, confirmed_cents=9000)
+        calendar = reverse('calendar')
+        params = {'account': self.issuer.pk}
+        first_subtotals = [
+            ('due', 'Due', {'cents': 10000, 'unknown': 0}),
+            ('preferred', 'Preferred payment', {'cents': 6000, 'unknown': 0}),
+            ('autopay', 'Autopay', {'cents': 6000, 'unknown': 1}),
+        ]
+
+        with patch('ledger.views.timezone.localdate', return_value=today):
+            monthly = self.client.get(calendar, {**params, 'month': '2027-05'})
+            weekly = self.client.get(calendar, {**params, 'view': 'week', 'on': today.isoformat()})
+            filtered = self.client.get(calendar, {**params, 'filter': '1', 'event': 'preferred'})
+
+        weeks = monthly.context['weeks']
+        self.assertEqual(weeks[0]['days'][0]['date'], date(2027, 4, 26))
+        self.assertEqual(weeks[0]['days'][-1]['date'], sunday)
+        self.assertEqual(weeks[0]['subtotals'], first_subtotals)
+        self.assertEqual(weeks[1]['subtotals'], [('due', 'Due', {'cents': 3000, 'unknown': 0})])
+        self.assertEqual(weeks[2]['subtotals'], [])
+        self.assertEqual(len(weekly.context['weeks']), 1)
+        self.assertEqual(weekly.context['weeks'][0]['subtotals'], first_subtotals)
+        self.assertEqual(filtered.context['weeks'][0]['subtotals'], first_subtotals[1:2])
+        self.assertContains(monthly, 'aria-label="Weekly subtotals, Apr 26 to May 2"')
+        self.assertContains(monthly, 'class="calendar-week-subtotals"', count=2)
+        self.assertContains(weekly, 'class="calendar-week-subtotals"', count=1)
+        for kind in ('due', 'preferred', 'autopay'):
+            self.assertContains(monthly, f'value="weekly-{kind}" checked')
+            self.assertContains(monthly, f'data-total-display="weekly-{kind}"')
 
     def test_inactive_obligations_are_hidden_from_calendar_and_overview(self):
         self.client.force_login(get_user_model().objects.create_user('owner'))

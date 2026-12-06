@@ -1,5 +1,5 @@
 {% load ledger_display %}
-<section class="panel totals"><div class="panel-head"><h2>Outstanding by payment route</h2></div>
+<section class="panel totals" data-total-display="routes"><div class="panel-head"><h2>Outstanding by payment route</h2></div>
 <div class="table-scroll"><table><thead><tr><th scope="col">Payment route</th><th scope="col">Confirmed</th><th scope="col">Estimated</th><th scope="col">Unknown amounts</th><th scope="col">Import review</th></tr></thead><tbody>
 {% for group in groups %}<tr><th scope="row">{{ group.label }}</th><td>{{ group.confirmed|money }}</td><td>{{ group.estimate|money }}</td><td>{{ group.unknown }}</td><td>{{ group.review }}</td></tr>{% endfor %}
 </tbody></table></div></section>
