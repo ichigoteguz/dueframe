@@ -4,7 +4,7 @@ Dueframe is a private, self-hosted app for tracking bills, payment dates, and pa
 
 Developed with OpenAI Codex
 
-Track recurring bills, record payments, preview cash flow across paydays, and review transactions against budgets. Dueframe supports local PDF statement review and an optional read-only Plaid connection for posted transactions.
+Track recurring bills, record payments, preview cash flow across paydays, and review transactions against budgets. Dueframe supports local PDF statement review and an optional read-only Plaid connection for account balances and posted transactions.
 
 ## Start on Windows
 
@@ -126,10 +126,10 @@ Use **Transactions → Transaction types** to add a main type, organize subtypes
 5. **Automation and integrations.** Configure due-date reminders and optional home-network ntfy. Use the free Plaid Trial pilot to preview posted bank activity for review. Authorized agents and PDF statements can also submit records for review.
 6. **PDF statements.** Import posted activity and supported statement fields from downloaded checking, savings, and credit-card PDFs. Review extracted values and possible overlaps before saving.
 7. **AI agent access.** Use scoped Model Context Protocol (MCP) tools to read, analyze, propose, and apply permitted changes. Agents can submit records from their own authorized connectors even when Dueframe has no direct bank connection.
-   - Add an **Include future accounts** option when creating or editing an agent. Default it to off for new and existing grants. When enabled, automatically authorize accounts created after the option was enabled. Accounts that already exist require explicit selection. Apply the agent’s existing dataset and write permissions to automatically authorized accounts. Test access for new accounts with the option enabled and disabled, and verify that unselected existing accounts stay outside the grant and permission restrictions still apply.
+   - Use **Include future accounts** when creating or editing an agent to apply its existing data and write permissions to accounts created after you turn it on.
 8. **Smarter imports and review workflow.**
-   - Extend classification rules to bank, PDF, and agent imports. Learn from confirmed and corrected transaction types, including custom types. Prefill the editable type during review when a rule matches or a pattern is reliable. Let users create rules manually and approve, edit, or dismiss rules suggested from recurring patterns. Test manual rule matching, suggested-rule approval, custom types, conflicting patterns, and manual overrides.
-   - Keep the completed import detail available after saving a review. When the user selects **Import History**, open **Awaiting review** if any non-deleted imports are pending across all accounts and sources, and open **Reviewed** when the queue is empty. Keep all tabs directly selectable. Test returning with another batch pending, after completing the last pending batch, and with deleted batches excluded from the queue.
+   - Bank, PDF, and agent imports use classification rules and recurring patterns to prefill editable transaction types. Create rules or review suggested rules under **Transactions → Categories & rules**.
+   - Saving a review keeps the completed import open. **Import History** opens **Awaiting review** when there are pending batches and **Reviewed** when the queue is empty.
 
 Dueframe records payment information for planning and reconciliation. Its optional bank connection uses read-only consent. It has no payment execution controls.
 
@@ -157,15 +157,37 @@ Each installation uses the Client ID and **Production secret** from its own free
 
 In **Import & export → Bank connections**, start a sign-in, approve a bank login through Plaid, then return to Dueframe and select **Check connection**. Use **Add another bank** for each additional institution. The approval stays on Plaid's hosted page. Dueframe checks completion from its own server and needs no inbound webhook or public hostname. Access tokens stay in the private Docker app volume and are excluded from export ZIPs and JSON. [Plaid Hosted Link](https://plaid.com/docs/link/hosted-link/)
 
-Select **Load bank accounts** under the institution you want to review, then match a USD checking, savings, or credit account to a Dueframe account of the same type. Preview seven or 30 days of posted activity. Your usual review screen flags overlaps and keeps repeated source transactions from being added twice. Compare the first batch with the bank before committing. This pilot runs on demand and previews transactions. It leaves recorded balances and statements as saved. Each bank has a **Disconnect** control that revokes its own login while keeping reviewed imports. Use a separate debug instance with `DUEFRAME_PLAID_MODE=sandbox` and a Sandbox secret file for fictional accounts.
+Select **Load bank accounts** under the institution you want to review, then match a USD checking, savings, or credit account to a Dueframe account of the same type. Preview seven or 30 days of posted activity. Your usual review screen flags overlaps and keeps repeated source transactions from being added twice. Compare the first batch with the bank before committing. Each bank has a **Disconnect** control that revokes its own login while keeping reviewed imports. Use a separate debug instance with `DUEFRAME_PLAID_MODE=sandbox` and a Sandbox secret file for fictional accounts.
 
-Use **Save account match** to prepare an account for refresh without previewing it first. **Refresh all connections** checks the last 30 days of posted activity in each matched account and queues new activity for review. You can start it from **Bank connections** or **Import History**. One account's connection problem is reported alongside the other results, and unmatched accounts appear with a prompt to match them.
+Use **Save account match** to prepare an account for refresh without previewing it first. **Refresh all connections** updates the saved current balance and its effective date for each matched account when Plaid returns a usable balance. It also checks the last 30 days of posted activity and queues new activity for review. Start a refresh from **Bank connections** or **Import History** and see the results in **Import History**. Dueframe keeps your saved balance if Plaid cannot supply one or returns one with an earlier date. Unmatched accounts appear with a prompt to match them.
 
 Open **Rename connection** on a bank’s card, enter the name you want to see in Dueframe, and select **Save name**. The name is saved locally. Your bank sign-in and account matches stay in place.
 
 ## Review import history
 
-Open **Import & export → Import History** for the review queue. **Awaiting review** opens by default and groups imports by account. Use **Reviewed** to find completed imports and **Deleted imports** to restore removed batches. Bank, agent, and PDF imports appear in these tabs. The PDF upload has its own entry under **Import & export**.
+Open **Import & export → Import History** for the review queue. It opens **Awaiting review** if any bank, PDF, or agent batches are pending across your accounts. It opens **Reviewed** when the queue is empty. Saving a review keeps the completed batch open, and its **Import History** link uses the current queue to choose a tab. All three tabs are always available. Use **Deleted imports** to restore removed batches.
+
+The type dropdown uses the highest-priority matching classification rule. When no rule matches, Dueframe can suggest a type from prior reviews. It looks for the same account, description, and source type on at least three separate posted dates with agreement on the saved type, including custom types and later corrections. The original type supplied by the source is the default when history disagrees. You can change the type before saving.
+
+Open **Transactions → Categories & rules** to create a rule manually or review, edit, approve, or dismiss a suggested rule. Suggested rules start with an exact match for the account, full description, and source type. Dismissing a suggestion also stops that pattern from prefilling types. Explicit rules still apply.
+
+## Filter and reconcile transactions
+
+In **Transactions**, selecting a custom main type includes its subtypes, including archived subtypes with historical transactions. Selecting a subtype on its own shows that subtype. A built-in type continues to include all transactions with its accounting behavior.
+
+Open **Link obligations** on a posted transaction or select the transaction under **Reconcile records**. If the transaction has no destination account, choose one and Dueframe saves it with the match. The destination and the built-in accounting type must match. Custom types and subtypes can match when they share that accounting type.
+
+Enter amounts to split one posted payment across open obligations. Partial amounts and an unallocated remainder are allowed. If a payment is already scheduled or processing, review it in **Payment history**. You can also link two or more existing posted payments from the same funding account. They must cover at least two obligations, add up to the transaction total, and fall within the reconciliation date tolerance. The transaction and each recorded payment keep their original posting dates.
+
+Use **View linked obligations** to see the payment and allocation amounts. If a payment changes or is reversed, Dueframe marks the transaction **Source changed** and sets it aside for report review. **Keep as manual** releases the links and retains the payment history.
+
+## Record an early payoff
+
+For a Loan or Buy now, pay later obligation, open its details in **Monthly tracker** or **Obligations** and choose **Record early payoff**. Select an existing posted payment or enter the amount you paid and the posting date. Confirm that the payment settled the obligation. Enter the remaining scheduled total if you want **Payment history** to show the savings.
+
+After payoff, outstanding installments through the payoff date show **Paid off**. Later installments for that schedule and destination are omitted from planning. Earlier payments remain in history. Scheduled and processing records stay in the forecast until you update their status. **Payment history** flags them for review.
+
+Use **Undo early payoff** to reopen installments while keeping the payment posted. **Reverse record** reverses the payment and reopens installments.
 
 ## Import downloaded PDF statements
 
@@ -196,6 +218,10 @@ If you use the Codex CLI, register the server with the same variable name and th
 ```powershell
 codex mcp add dueframe --url https://127.0.0.1/agent/mcp --bearer-token-env-var DUEFRAME_MCP_TOKEN
 ```
+
+### Include future accounts
+
+Turn on **Include future accounts** when adding or editing a grant to give that agent its configured data and write permissions on accounts created afterward. The option starts off for every grant. Select earlier accounts under **Authorized accounts**. Turning the option off removes automatic access immediately. To keep access to any of those accounts, select them explicitly before saving. Turning it back on applies only to accounts created after that save.
 
 ### Review agent activity
 

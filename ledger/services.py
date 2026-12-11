@@ -5,10 +5,11 @@ from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError
 from django.db import transaction
-from django.db.models import OuterRef, Prefetch, Q, Subquery
+from django.db.models import F, OuterRef, Prefetch, Q, Subquery
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from .models import (AccountKind, Allocation, Definition, EVENT_FIELDS, Frequency, Obligation, Payment, PaymentState,
+from .models import (AccountKind, Allocation, Definition, EarlyPayoff, EVENT_FIELDS, Frequency, Obligation, Payment, PaymentState,
                      Promotion, PromotionKind, Route, Rule)
 
 MAX_CENTS = 999_999_999_999
@@ -88,6 +89,23 @@ def applies(rule, month):
     return rule and rule.active and rule.account.active and (rule.end_month is None or rule.end_month >= month)
 
 
+def active_payoffs():
+    return EarlyPayoff.objects.filter(undone_at__isnull=True, payment__state=PaymentState.POSTED)
+
+
+def with_payoff_date(items):
+    payoff = active_payoffs().filter(account_id=OuterRef('account_id')).filter(
+        Q(obligation_id=OuterRef('pk')) | Q(definition_id=OuterRef('definition_id')),
+    )
+    return items.annotate(early_payoff_on=Subquery(payoff.order_by().values('payment__posted_on')[:1]))
+
+
+def visible_installments(items):
+    return with_payoff_date(items).alias(installment_on=Coalesce('due_on', 'occurrence_on', 'billing_month')).filter(
+        Q(definition__isnull=True) | Q(early_payoff_on__isnull=True) | Q(installment_on__lte=F('early_payoff_on')),
+    )
+
+
 @transaction.atomic
 def generate_through(end):
     groups = {}
@@ -95,6 +113,8 @@ def generate_through(end):
         groups.setdefault(rule.definition_id, []).append(rule)
     existing = set(Obligation.objects.filter(definition_id__in=groups, billing_month__lte=end)
                    .values_list('definition_id', 'billing_month', 'occurrence_on'))
+    payoffs = {(definition, account): posted_on for definition, account, posted_on in
+               active_payoffs().filter(definition_id__in=groups).values_list('definition_id', 'account_id', 'payment__posted_on')}
     missing = []
     for definition_id, rules in groups.items():
         month = rules[0].effective_month
@@ -104,10 +124,13 @@ def generate_through(end):
                 index += 1
             rule = rules[index]
             if applies(rule, month):
+                paid_on = payoffs.get((definition_id, rule.account_id))
                 for occurrence in occurrences_for(rule, month):
                     if (definition_id, month, occurrence) not in existing:
-                        missing.append(Obligation(definition_id=definition_id, billing_month=month,
-                                                  occurrence_on=occurrence, **snapshot(rule, month, occurrence)))
+                        values = snapshot(rule, month, occurrence)
+                        if paid_on is None or (values['due_on'] or occurrence or month) <= paid_on:
+                            missing.append(Obligation(definition_id=definition_id, billing_month=month,
+                                                      occurrence_on=occurrence, **values))
             month = shift_month(month, 1)
     Obligation.objects.bulk_create(missing)
 
@@ -131,7 +154,7 @@ def refresh_future(definition, current_month):
 
 
 def active_obligations():
-    return Obligation.objects.filter(retired=False).select_related('account', 'funding', 'card_statement').prefetch_related(
+    return with_payoff_date(Obligation.objects.filter(retired=False)).select_related('account', 'funding', 'card_statement').prefetch_related(
         Prefetch('allocations', queryset=Allocation.objects.select_related('payment')),
     )
 
@@ -142,7 +165,7 @@ def planning_obligations():
     inactive_definitions = Definition.objects.alias(latest_rule=Subquery(latest_rule)).filter(
         latest_rule__in=inactive_rules.values('pk'),
     )
-    return active_obligations().filter(account__active=True).exclude(definition__in=inactive_definitions)
+    return visible_installments(active_obligations()).filter(account__active=True).exclude(definition__in=inactive_definitions)
 
 
 def card_due_dates(account, start, end, definition_id=None):
@@ -335,6 +358,8 @@ def position(item, today, promotional_targets=None):
     if item.legacy_complete:
         return Position('Paid · amount unknown' if not posted else 'Paid', 'green', posted, target, None, True,
                         target_source=source)
+    if getattr(item, 'early_payoff_on', None) and (balance != 0 or not posted):
+        return Position('Paid off', 'green', posted, target, 0, True, target_source=source)
     if item.source_unverified and source in ('estimate', 'confirmed'):
         return Position('Imported · review', 'amber', posted, target, None, False)
     if balance == 0:
@@ -390,7 +415,7 @@ def record_payment(payment, allocations, today=None):
     payment.full_clean()
     if sum(amount for _, amount in allocations) > payment.amount_cents:
         raise ValidationError('Allocated amounts cannot exceed the payment amount.')
-    current = Obligation.objects.in_bulk(obligation.pk for obligation, _ in allocations)
+    current = with_payoff_date(Obligation.objects.all()).in_bulk(obligation.pk for obligation, _ in allocations)
     targets = promotional_interest_targets(current.values(), today or timezone.localdate())
     payment.save()
     seen = set()
@@ -398,6 +423,8 @@ def record_payment(payment, allocations, today=None):
         obligation = current.get(selected.pk)
         if obligation is None or obligation.pk in seen or obligation.retired or obligation.not_applicable:
             raise ValidationError('Choose a distinct, applicable obligation for each allocation.')
+        if obligation.early_payoff_on:
+            raise ValidationError('This obligation has an early payoff. Review it before recording a new payment.')
         seen.add(obligation.pk)
         allocation = Allocation(payment=payment, obligation=obligation, amount_cents=amount,
                                 promotion_target_cents=targets.get(obligation.pk))
@@ -425,6 +452,8 @@ def advance_payment(payment_id, state, event_on=None):
         payment.posted_on = event_on
     payment.full_clean()
     payment.save(update_fields=['state', 'initiated_on', 'posted_on'])
+    if state == PaymentState.REVERSED:
+        payment.early_payoffs.filter(undone_at__isnull=True).update(undone_at=timezone.now())
     if state == PaymentState.POSTED:
         allocations = list(payment.allocations.select_related('obligation'))
         targets = promotional_interest_targets((a.obligation for a in allocations), timezone.localdate())

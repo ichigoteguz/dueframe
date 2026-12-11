@@ -6,7 +6,7 @@
   <section class="panel">
     <div class="panel-head"><h2>Classification rules</h2><a class="button secondary compact" href="{% url 'classification_new' 'rule' %}?next={{ request.get_full_path|urlencode:'' }}">Add rule</a></div>
     <ul class="event-list">{% for rule in rules %}
-      <li><div class="event-name"><a href="{% url 'classification_edit' 'rule' rule.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ rule.contains }}</a><small>{{ rule.account|default:'Any account' }} · {{ rule.type_label }}{% if rule.category %} · {{ rule.category }}{% endif %} · Priority {{ rule.priority }}</small></div>{% if not rule.active %}<span class="status neutral">Paused</span>{% endif %}</li>
+      <li><div class="event-name"><a href="{% url 'classification_edit' 'rule' rule.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ rule.contains }}</a><small>{{ rule.account|default:'Any account' }} · {{ rule.type_label }}{% if rule.category %} · {{ rule.category }}{% endif %} · Priority {{ rule.priority }}{% if rule.import_source_kind %} · Exact import match for {{ rule.get_import_source_kind_display }}{% endif %}</small></div>{% if not rule.active %}<span class="status neutral">Paused</span>{% endif %}</li>
     {% empty %}<li class="empty">No classification rules yet.</li>{% endfor %}</ul>
   </section>
   <section class="panel">
@@ -14,4 +14,21 @@
     <ul class="event-list">{% for category in categories %}<li><div class="event-name"><a href="{% url 'classification_edit' 'category' category.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ category }}</a></div></li>{% empty %}<li class="empty">Add a category to use it in a budget or transaction.</li>{% endfor %}</ul>
   </section>
 </div>
+<section class="panel" id="suggested-rules">
+  <div class="panel-head"><h2>Suggested import rules</h2></div>
+  <ul class="event-list">{% for suggestion, account, type_label, source_label in suggestions %}
+    <li>
+      <div class="event-name"><strong>{{ suggestion.description }}</strong><small>{{ account }} · {{ source_label }} → {{ type_label }} · {{ suggestion.date_count }} matching dates</small></div>
+      <div class="actions">
+        <a class="button secondary compact" href="{% url 'classification_suggestion' suggestion.row_id %}">Review rule</a>
+        <form method="post" action="{% url 'classification_suggestion' suggestion.row_id %}">{% csrf_token %}<button class="button secondary compact" type="submit" name="decision" value="dismiss">Dismiss</button></form>
+      </div>
+    </li>
+  {% empty %}<li class="empty">No import patterns are ready to review.</li>{% endfor %}</ul>
+  {% if suggestion_page.has_other_pages %}<nav class="pagination" aria-label="Suggested rule pages">
+    {% if suggestion_page.has_previous %}<a href="{% querystring suggestions=suggestion_page.previous_page_number %}#suggested-rules">‹ Previous</a>{% endif %}
+    <span>Page {{ suggestion_page.number }} of {{ suggestion_page.paginator.num_pages }}</span>
+    {% if suggestion_page.has_next %}<a href="{% querystring suggestions=suggestion_page.next_page_number %}#suggested-rules">Next ›</a>{% endif %}
+  </nav>{% endif %}
+</section>
 {% endblock %}

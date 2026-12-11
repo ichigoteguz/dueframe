@@ -1,0 +1,32 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}Early payoff · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head"><div><a class="back" href="{{ back_href }}">‹ Back</a><h1>{% if payoff %}Early payoff{% else %}Record early payoff{% endif %}</h1><p>{{ label }} · {{ account }}</p></div></header>
+{% if pending %}
+<section class="panel"><div class="panel-head"><h2>Review payments in progress</h2></div>
+  <p>These payment records keep their current status after payoff. Check whether they still need to post.</p>
+  <ul class="allocation-list">{% for payment in pending %}<li><a href="{% url 'payments' %}?state={{ payment.state }}#payment-{{ payment.pk }}">{{ payment.get_state_display }}</a><span>{{ payment.amount_cents|money }}</span></li>{% endfor %}</ul>
+</section>
+{% endif %}
+{% if payoff %}
+<section class="panel">
+  <dl class="payment-dates"><div><dt>Amount paid</dt><dd>{{ payoff.payment.amount_cents|money }}</dd></div><div><dt>Posted</dt><dd>{{ payoff.payment.posted_on|date:'M j, Y' }}</dd></div>
+  {% if payoff.scheduled_cents is not None %}<div><dt>Remaining scheduled total</dt><dd>{{ payoff.scheduled_cents|money }}</dd></div><div><dt>Savings</dt><dd>{{ payoff.savings_cents|money }}</dd></div>{% endif %}</dl>
+  <form method="post" action="{% url 'payoff_undo' payoff.pk %}?next={{ back_href|urlencode:'' }}">{% csrf_token %}<button class="button secondary" type="submit" data-confirm="Reopen the installments and keep this payment posted?">Undo early payoff</button></form>
+</section>
+{% else %}
+<form method="post" class="panel edit-form">
+  {% csrf_token %}{{ form.non_field_errors }}{{ form.token }}{{ form.token.errors }}
+  <p>Choose a posted payment or enter a new one. Confirming the payoff closes outstanding installments for this obligation.</p>
+  <div class="field">{{ form.payment.as_field_group }}</div>
+  <div class="form-grid">
+    <div class="field">{{ form.amount.as_field_group }}</div>
+    <div class="field">{{ form.posted_on.as_field_group }}</div>
+    <div class="field">{{ form.funding.as_field_group }}</div>
+    <div class="field">{{ form.scheduled.as_field_group }}</div>
+    <div class="field">{{ form.settled.as_field_group }}</div>
+  </div>
+  <div class="actions"><button class="button primary" type="submit">Record early payoff</button><a class="button secondary" href="{{ back_href }}">Cancel</a></div>
+</form>
+{% endif %}
+{% endblock %}

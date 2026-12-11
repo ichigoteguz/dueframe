@@ -22,6 +22,19 @@
     </table>
   </div>
   {% else %}<p class="empty standalone">No merge candidates for this month.</p>{% endif %}
+  {% if obligation_link_page %}
+  <div class="panel-head"><h2>Link a transaction to obligations</h2></div>
+  <ul class="allocation-list">
+    {% for entry in obligation_link_page %}
+    <li><a href="{% url 'transaction_obligations' entry.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ entry.description }}</a><span>{{ entry.posted_on|date:'M j' }} · {{ entry.amount_cents|money }}</span></li>
+    {% endfor %}
+  </ul>
+  {% if obligation_link_page.has_other_pages %}<nav class="pagination" aria-label="Transactions to link">
+    {% if obligation_link_page.has_previous %}<a href="?month={{ current|date:'Y-m' }}{{ month_query }}&amp;link_page={{ obligation_link_page.previous_page_number }}">‹ Previous</a>{% endif %}
+    <span>Page {{ obligation_link_page.number }} of {{ obligation_link_page.paginator.num_pages }}</span>
+    {% if obligation_link_page.has_next %}<a href="?month={{ current|date:'Y-m' }}{{ month_query }}&amp;link_page={{ obligation_link_page.next_page_number }}">Next ›</a>{% endif %}
+  </nav>{% endif %}
+  {% endif %}
   <div class="panel-head"><h2>Unreconciled records</h2></div>
   <div class="payment-list">
   {% for source, candidates in rows %}

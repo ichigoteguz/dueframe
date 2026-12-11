@@ -158,7 +158,7 @@ def match_candidates(batch, rows):
     transaction_rows = TransactionEntry.objects.filter(
         same_account | opposite_side,
         posted_on__range=(lower, upper), amount_cents__in={row.amount_cents for row in rows},
-    ).select_related('account', 'counterparty', 'payment')
+    ).select_related('account', 'counterparty', 'payment').prefetch_related('linked_payments')
     by_amount = defaultdict(list)
     for entry in transaction_rows:
         by_amount[entry.amount_cents].append(entry)

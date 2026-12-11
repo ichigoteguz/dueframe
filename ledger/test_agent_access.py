@@ -71,6 +71,73 @@ class AgentAccessTests(TestCase):
         self.assertTrue(self.tool('create_transaction', self.transaction_args(self.other))['isError'])
         self.assertFalse(AgentChange.objects.exists())
 
+    def test_future_accounts_follow_the_current_opt_in_and_existing_permissions(self):
+        before_opt_in = Account.objects.create(name='Synthetic account created while disabled')
+        self.client.force_login(self.owner)
+        edit = reverse('agent_edit', args=[self.grant.pk])
+        self.assertFalse(self.client.get(edit).context['form']['include_future_accounts'].value())
+        self.assertEqual([row['id'] for row in self.tool('list_accounts', {})['structuredContent']['records']],
+                         [self.bank.pk])
+
+        fields = {'name': self.grant.name, 'accounts': [self.bank.pk], 'datasets': ['transactions'],
+                  'create_transaction': 'review'}
+        enabled_fields = {**fields, 'include_future_accounts': 'on'}
+        self.assertRedirects(self.client.post(edit, enabled_fields), reverse('agents'))
+        self.assertTrue(self.client.get(edit).context['form']['include_future_accounts'].value())
+        self.assertRedirects(self.client.post(reverse('account_new'),
+                                             {'name': 'Synthetic newly authorized', 'kind': AccountKind.CHECKING,
+                                              'active': 'on'}), reverse('accounts'))
+        new = Account.objects.get(name='Synthetic newly authorized')
+
+        self.assertRedirects(self.client.post(edit, enabled_fields), reverse('agents'))
+        listed = self.tool('list_accounts', {})['structuredContent']['records']
+        self.assertEqual([row['id'] for row in listed], [self.bank.pk, new.pk])
+        self.assertNotIn('balance_cents', listed[1])
+        self.assertTrue(self.tool('create_transaction', self.transaction_args(before_opt_in))['isError'])
+        read_args = {'account_id': new.pk, 'start_on': self.today, 'end_on': self.today}
+        self.assertTrue(self.tool('get_records', {**read_args, 'dataset': 'balances'})['isError'])
+        self.assertEqual(self.tool('get_records', {**read_args, 'dataset': 'transactions'})['structuredContent'],
+                         {'records': [], 'next_after_id': None})
+        row = {'description': 'Synthetic imported expense', 'posted_on': self.today,
+               'kind': 'expense', 'amount_cents': 1800}
+        blocked = self.rpc('tools/call', {'name': 'stage_import', 'arguments': {
+            'request_id': 'disabled-write', 'account_id': new.pk, 'source': 'Synthetic', 'records': [row],
+        }}).json()
+        self.assertEqual(blocked['error']['message'], 'This tool is unavailable for this agent.')
+        self.assertEqual(self.tool('create_transaction', self.transaction_args(new))['structuredContent']['state'],
+                         'pending')
+        self.assertFalse(TransactionEntry.objects.filter(account=new).exists())
+
+        self.assertRedirects(self.client.post(edit, fields), reverse('agents'))
+        while_disabled = Account.objects.create(name='Synthetic account created after turning off')
+        self.assertEqual([row['id'] for row in self.tool('list_accounts', {})['structuredContent']['records']],
+                         [self.bank.pk])
+        change = AgentChange.objects.get()
+        review = reverse('agent_change', args=[change.pk])
+        self.assertRedirects(self.client.post(review, {'decision': 'approve'}), review)
+        change.refresh_from_db()
+        self.assertEqual(change.state, AgentChange.State.CONFLICT)
+
+        self.assertRedirects(self.client.post(edit, enabled_fields), reverse('agents'))
+        newest = Account.objects.create(name='Synthetic account created after turning back on')
+        self.assertEqual([row['id'] for row in self.tool('list_accounts', {})['structuredContent']['records']],
+                         [self.bank.pk, newest.pk])
+        self.assertTrue(self.tool('create_transaction', self.transaction_args(while_disabled))['isError'])
+
+    def test_new_grant_can_include_future_accounts_without_selecting_existing_accounts(self):
+        self.client.force_login(self.owner)
+        create = reverse('agent_new')
+        self.assertFalse(self.client.get(create).context['form']['include_future_accounts'].value())
+        response = self.client.post(create, {'name': 'Future-only agent', 'include_future_accounts': 'on'})
+        self.assertContains(response, 'Bearer token')
+        new = Account.objects.create(name='Synthetic newly added account')
+        deleted = Account.objects.create(name='Synthetic deleted account', active=False, deleted_at=timezone.now())
+        result = self.rpc('tools/call', {'name': 'list_accounts'}, token=response.context['token']).json()['result']
+        self.assertEqual([row['id'] for row in result['structuredContent']['records']], [new.pk])
+        Account.objects.filter(pk=deleted.pk).update(deleted_at=None, active=True)
+        result = self.rpc('tools/call', {'name': 'list_accounts'}, token=response.context['token']).json()['result']
+        self.assertEqual([row['id'] for row in result['structuredContent']['records']], [new.pk, deleted.pk])
+
     def test_owner_review_direct_edits_idempotency_and_stale_detection(self):
         args = self.transaction_args()
         self.assertEqual(self.tool('create_transaction', args)['structuredContent']['state'], 'pending')
@@ -165,6 +232,7 @@ class AgentAccessTests(TestCase):
         self.assertContains(created, 'Bearer token')
         agent = AgentGrant.objects.get(name='Second local agent')
         self.assertEqual(agent.write_modes, {'create_transaction': 'review'})
+        self.assertIsNone(agent.future_account_cutoff_id)
         token = created.context['token']
         self.assertNotEqual(token, agent.token_digest)
         data = self.client.get(reverse('export_data', args=['json']))

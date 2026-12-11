@@ -13,7 +13,8 @@ from .services import month_of, shift_month
 
 def matching_rule(account, description, *, choosing_type=False):
     description = description.casefold()
-    rules = ClassificationRule.objects.filter(Q(account=account) | Q(account__isnull=True), active=True)
+    rules = ClassificationRule.objects.filter(Q(account=account) | Q(account__isnull=True), active=True,
+                                              import_source_kind='')
     if choosing_type:
         hidden_kinds = ArchivedTransactionKind.objects.values('kind')
         rules = rules.exclude(Q(custom_type__archived=True) | Q(custom_type__isnull=True, kind__in=hidden_kinds))
@@ -43,15 +44,19 @@ class TransactionSource:
         return self.kind in (TransactionKind.CARD_PAYMENT, TransactionKind.TRANSFER, TransactionKind.DEBT_PAYMENT)
 
 
-def payment_source(payment):
-    kind = {
+def payment_kind(destination):
+    return {
         AccountKind.CREDIT: TransactionKind.CARD_PAYMENT,
         AccountKind.CHECKING: TransactionKind.TRANSFER,
         AccountKind.SAVINGS: TransactionKind.TRANSFER,
         AccountKind.LOAN: TransactionKind.DEBT_PAYMENT,
         AccountKind.BNPL: TransactionKind.DEBT_PAYMENT,
-    }.get(payment.destination.kind, TransactionKind.EXPENSE)
-    return TransactionSource(payment, payment.funding, payment.posted_on, payment.amount_cents, str(payment.destination), kind)
+    }.get(destination.kind, TransactionKind.EXPENSE)
+
+
+def payment_source(payment):
+    return TransactionSource(payment, payment.funding, payment.posted_on, payment.amount_cents, str(payment.destination),
+                             payment_kind(payment.destination))
 
 
 def receipt_source(receipt):

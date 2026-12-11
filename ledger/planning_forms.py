@@ -46,7 +46,9 @@ class TransactionForm(MoneyFormMixin, forms.ModelForm):
         super().__init__(*args, **kwargs)
         self.source = source
         self.original_type = type_value(self.instance) if self.instance.pk else ''
-        fixed = source.kind if source and source.fixed_kind else ''
+        self.linked_obligations = bool(self.instance.obligation_links)
+        self.fixed_kind = source.kind if source and source.fixed_kind else self.instance.kind if self.linked_obligations else ''
+        fixed = self.fixed_kind
         self.initial['kind'] = self.original_type if not fixed or fixed == self.instance.kind else fixed
         setup_type_field(self, self.original_type, fixed, 'Use a matching rule' if not fixed else 'Use the linked payment type')
         if fixed and self.is_bound and self.data.get('kind') not in dict(self.fields['kind'].choices):
@@ -57,6 +59,9 @@ class TransactionForm(MoneyFormMixin, forms.ModelForm):
         self.fields['counterparty'].queryset = Account.objects.available(account_id, self.instance.counterparty_id)
         self.fields['kind'].help_text = ('Use the linked payment type or choose one of its subtypes.' if fixed else
                                          'Choose a type to override a rule. Expense is the default when available.')
+        if self.linked_obligations:
+            for name in ('account', 'counterparty', 'posted_on', 'amount'):
+                self.fields[name].disabled = True
         if source:
             self.initial.update(account=account_id, posted_on=source.posted_on, amount=dollars(source.cents))
             for name in ('account', 'posted_on', 'amount'):
@@ -72,7 +77,7 @@ class TransactionForm(MoneyFormMixin, forms.ModelForm):
     def clean(self):
         data = super().clean()
         account, description = data.get('account'), data.get('description')
-        fixed = self.source.kind if self.source and self.source.fixed_kind else ''
+        fixed = self.fixed_kind
         if self.has_error('kind'):
             return data
         if not data.get('kind') and not fixed:
@@ -107,16 +112,19 @@ class ClassificationRuleForm(forms.ModelForm):
 
     class Meta:
         model = ClassificationRule
-        fields = ('contains', 'account', 'kind', 'category', 'priority', 'reconciliation_days', 'active')
-        labels = {'contains': 'Description contains', 'kind': 'Transaction type', 'reconciliation_days': 'Reconciliation date tolerance'}
+        fields = ('contains', 'account', 'import_source_kind', 'kind', 'category', 'priority', 'reconciliation_days', 'active')
+        labels = {'contains': 'Description to match', 'import_source_kind': 'Exact import match by source type',
+                  'kind': 'Transaction type', 'reconciliation_days': 'Reconciliation date tolerance'}
         help_texts = {'priority': 'Lower numbers apply first.', 'account': 'Leave blank to match any account.',
+                      'contains': 'Match part of the description, or the whole description for an exact import rule.',
+                      'import_source_kind': 'Choose the type supplied by the source for an exact rule limited to imports.',
                       'reconciliation_days': 'Allow this many days of difference when matching a posted record. Default is 0.'}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['account'].queryset = Account.objects.available(self.instance.account_id)
         self.original_type = type_value(self.instance) if self.instance.pk else ''
-        self.initial['kind'] = self.original_type
+        self.initial['kind'] = type_value(self.instance)
         setup_type_field(self, self.original_type)
 
     def clean(self):

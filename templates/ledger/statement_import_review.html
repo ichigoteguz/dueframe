@@ -2,7 +2,7 @@
 {% block title %}Review statement import · Dueframe{% endblock %}
 {% block content %}
 <header class="page-head">
-  <div><a class="back" href="{% url 'import_history' %}{% if batch.committed_at %}?status=reviewed{% endif %}">‹ Import History</a><h1>{% if batch.origin == 'bank' %}{% if batch.committed_at %}Reviewed bank import{% else %}Review bank import{% endif %}{% elif batch.committed_at %}Reviewed statement{% else %}Review statement import{% endif %}</h1><p>{{ batch.account }} · {{ batch.source }}</p></div>
+  <div><a class="back" href="{% url 'import_history' %}">‹ Import History</a><h1>{% if batch.origin == 'bank' %}{% if batch.committed_at %}Reviewed bank import{% else %}Review bank import{% endif %}{% elif batch.committed_at %}Reviewed statement{% else %}Review statement import{% endif %}</h1><p>{{ batch.account }} · {{ batch.source }}</p></div>
   <div class="actions">{% if has_pdf %}<a class="button secondary" href="{% url 'statement_import_download' batch.pk %}">Download original PDF</a><a class="button secondary" href="{% url 'statement_original_delete' batch.pk %}">Delete original PDF</a>{% endif %}<a class="button secondary" href="{% url 'statement_import_delete' batch.pk %}">Delete statement import</a></div>
 </header>
 {% for error in errors %}<p class="notice" role="alert">{{ error }}</p>{% endfor %}
@@ -23,14 +23,17 @@
 </section>
 {% endif %}
 <section class="panel">
-  <div class="panel-head"><h2>Posted transactions</h2></div>
+  <div class="panel-head"><h2>Posted transactions</h2>{% if not batch.committed_at %}<a href="{% url 'classification' %}#suggested-rules">Classification rules</a>{% endif %}</div>
   <div class="table-scroll">
     <table class="tracker">
       <thead><tr><th scope="col">Description</th><th scope="col">Posted</th><th scope="col">Amount</th><th scope="col">Type</th><th scope="col">Action</th></tr></thead>
-      <tbody>{% for row, matches, exact, pairs, card_pair, action, selected_kind in items %}
+      <tbody>{% for row, matches, exact, pairs, card_pair, action, selected_kind, hint in items %}
         <tr><th scope="row">{{ row.description }}{% if row.page %}<small>Page {{ row.page }}</small>{% endif %}</th>
           <td data-label="Posted">{{ row.posted_on|date:'M j, Y' }}</td><td data-label="Amount">{{ row.amount_cents|money }}</td>
-          <td data-label="Type">{% if batch.committed_at %}{% if row.transaction %}{{ row.transaction.type_label }}{% else %}{{ row.get_kind_display }}{% endif %}{% else %}<select data-transaction-type name="kind-{{ row.pk }}" aria-label="Type for row {{ row.number }}"><option value="">Choose a type</option>{% for item in kinds %}<option value="{{ item.value }}" {% if selected_kind == item.value %}selected{% endif %}>{{ item.label }}</option>{% endfor %}</select>{% endif %}</td>
+          <td data-label="Type">{% if batch.committed_at %}{% if row.transaction %}{{ row.transaction.type_label }}{% else %}{{ row.get_kind_display }}{% endif %}{% else %}
+            <select data-transaction-type name="kind-{{ row.pk }}" aria-label="Type for row {{ row.number }}"><option value="">Choose a type</option>{% for item in kinds %}<option value="{{ item.value }}" {% if selected_kind == item.value %}selected{% endif %}>{{ item.label }}</option>{% endfor %}</select>
+            {% if hint and not exact %}<small>{{ hint }}</small>{% endif %}
+          {% endif %}</td>
           <td data-label="Action">
             {% if batch.committed_at %}{{ row.get_outcome_display }}{% if row.transaction %} · <a href="{% url 'transaction_edit' row.transaction_id %}?next={{ request.get_full_path|urlencode:'' }}">Open transaction</a>{% elif row.outcome == 'imported' or row.outcome == 'linked' %} · Transaction deleted{% endif %}
             {% else %}

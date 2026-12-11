@@ -7,7 +7,7 @@
     <div class="panel-head"><h2>Authorized agents</h2></div>
     <ul class="event-list">{% for agent in grants %}
       <li>
-        <div class="event-name"><strong>{{ agent }}</strong><small>{% if agent.oauth_client %}Hosted OAuth{% else %}Local token{% endif %} · {{ agent.accounts.all|length }} account{{ agent.accounts.all|length|pluralize }}</small></div>
+        <div class="event-name"><strong>{{ agent }}</strong><small>{% if agent.oauth_client %}Hosted OAuth{% else %}Local token{% endif %} · {{ agent.accounts.all|length }} account{{ agent.accounts.all|length|pluralize }}{% if agent.future_account_cutoff_id != None and not agent.revoked_at %} selected · Future accounts included{% endif %}</small></div>
         {% if agent.revoked_at %}<span class="status neutral">Revoked</span>{% else %}
           <a href="{% url 'agent_edit' agent.pk %}">Edit</a>
           <form method="post" action="{% url 'agent_revoke' agent.pk %}">{% csrf_token %}<button type="submit" class="button secondary compact" data-confirm="Revoke this agent’s access?">Revoke</button></form>

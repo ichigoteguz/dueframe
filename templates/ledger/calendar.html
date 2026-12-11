@@ -15,7 +15,7 @@
       <h2>{% if weekly %}{{ start|date:'M j' }} – {{ finish|date:'M j, Y' }}{% else %}{{ current|date:'F Y' }}{% endif %}</h2>
       <a class="button secondary square" aria-label="Next period" href="?{% if weekly %}view=week&amp;on={{ following|date:'Y-m-d' }}{% else %}month={{ following|date:'Y-m' }}{% endif %}{{ filter_params }}">›</a>
     </div>
-    <div class="segmented" aria-label="Calendar view"><a href="?month={{ current|date:'Y-m' }}{{ filter_params }}" {% if not weekly %}aria-current="true"{% endif %}>Month</a><a href="?view=week&amp;on={{ selected|date:'Y-m-d' }}{{ filter_params }}" {% if weekly %}aria-current="true"{% endif %}>Week</a></div>
+    <nav class="segmented" aria-label="Calendar view"><a href="?month={{ current|date:'Y-m' }}{{ filter_params }}" {% if not weekly %}aria-current="page"{% endif %}>Month</a><a href="?view=week&amp;on={{ selected|date:'Y-m-d' }}{{ filter_params }}" {% if weekly %}aria-current="page"{% endif %}>Week</a></nav>
   </div>
   <form method="get" class="filters event-filters">
     <input type="hidden" name="filter" value="1">

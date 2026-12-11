@@ -23,6 +23,7 @@ def repayment_pair(first, second, *, require_close=True):
     funding, card = (second, first) if first.account.kind == AccountKind.CREDIT else (first, second)
     if (funding.account.kind in CASH_ACCOUNT_KINDS and funding.kind in FUNDING_KINDS
             and card.account.kind == AccountKind.CREDIT and card.kind == TransactionKind.CARD_PAYMENT
+            and not funding.obligation_links and not card.obligation_links
             and not funding.receipt_id and not card.receipt_id and not card.payment_id
             and (not funding.payment_id or funding.payment.destination_id == card.account_id)
             and funding.counterparty_id in (None, card.account_id)
@@ -42,8 +43,9 @@ def repayment_candidates(entry):
         return []
     entries = TransactionEntry.objects.filter(
         cases, amount_cents=entry.amount_cents,
+        linked_payments__isnull=True,
         posted_on__range=(entry.posted_on - POSTING_LOOKAROUND, entry.posted_on + POSTING_LOOKAROUND),
-    ).select_related('account', 'counterparty', 'custom_type__parent', 'payment')
+    ).select_related('account', 'counterparty', 'custom_type__parent', 'payment').prefetch_related('linked_payments')
     return [other for other in entries if repayment_pair(entry, other)]
 
 
@@ -86,7 +88,8 @@ class TransferMatch:
 
 def merge_match(entry, other):
     if (entry.pk == other.pk or entry.amount_cents != other.amount_cents or entry.kind not in MERGE_KINDS
-            or entry.receipt_id or other.receipt_id or (entry.payment_id and other.payment_id)):
+            or entry.receipt_id or other.receipt_id or (entry.payment_id and other.payment_id)
+            or entry.obligation_links or other.obligation_links):
         return None
     if entry.account_id == other.account_id:
         if (entry.kind != other.kind or not entry.counterparty_id or entry.counterparty_id != other.counterparty_id):
@@ -130,8 +133,9 @@ def merge_candidates(entry):
     if entry.counterparty_id:
         days |= (Q(account_id=entry.account_id, counterparty_id=entry.counterparty_id)
                  | Q(account_id=entry.counterparty_id, counterparty_id=entry.account_id))
-    candidates = TransactionEntry.objects.filter(days, amount_cents=entry.amount_cents).exclude(pk=entry.pk)
-    candidates = candidates.select_related('account', 'counterparty', 'payment')
+    candidates = TransactionEntry.objects.filter(days, amount_cents=entry.amount_cents,
+                                                 linked_payments__isnull=True).exclude(pk=entry.pk)
+    candidates = candidates.select_related('account', 'counterparty', 'payment').prefetch_related('linked_payments')
     matches = [(other, match) for other in candidates if (match := merge_match(entry, other))]
     return sorted(matches, key=lambda item: abs(item[0].posted_on - entry.posted_on))
 
@@ -139,8 +143,8 @@ def merge_candidates(entry):
 def review_merge_candidates(first, end):
     entries = TransactionEntry.objects.filter(
         posted_on__gte=first - POSTING_LOOKAROUND, posted_on__lt=end + POSTING_LOOKAROUND,
-        kind__in=(*FUNDING_KINDS, TransactionKind.OTHER_INCOME), receipt__isnull=True,
-    ).select_related('account', 'counterparty', 'payment').order_by('posted_on', 'pk')
+        kind__in=(*FUNDING_KINDS, TransactionKind.OTHER_INCOME), receipt__isnull=True, linked_payments__isnull=True,
+    ).select_related('account', 'counterparty', 'payment').prefetch_related('linked_payments').order_by('posted_on', 'pk')
     by_amount = defaultdict(list)
     for entry in entries:
         by_amount[entry.amount_cents].append(entry)

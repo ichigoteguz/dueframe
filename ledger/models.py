@@ -502,6 +502,50 @@ class Allocation(models.Model):
             raise ValidationError('An allocation must use the same destination as the obligation.')
 
 
+PAYOFF_ACCOUNT_KINDS = (AccountKind.LOAN, AccountKind.BNPL)
+
+
+class EarlyPayoff(models.Model):
+    token = models.UUIDField(default=uuid.uuid4, unique=True, editable=False)
+    payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name='early_payoffs')
+    account = models.ForeignKey(Account, on_delete=models.PROTECT)
+    definition = models.ForeignKey(Definition, on_delete=models.PROTECT, null=True, blank=True)
+    obligation = models.ForeignKey(Obligation, on_delete=models.PROTECT, null=True, blank=True)
+    scheduled_cents = models.PositiveBigIntegerField(null=True, blank=True)
+    undone_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=(Q(definition__isnull=False, obligation__isnull=True)
+                                              | Q(definition__isnull=True, obligation__isnull=False)),
+                                   name='early_payoff_one_obligation_scope'),
+            models.UniqueConstraint(fields=['definition', 'account'], condition=Q(undone_at__isnull=True),
+                                    name='one_active_payoff_per_schedule_account'),
+            models.UniqueConstraint(fields=['obligation'], condition=Q(undone_at__isnull=True),
+                                    name='one_active_payoff_per_obligation'),
+            models.UniqueConstraint(fields=['payment'], condition=Q(undone_at__isnull=True),
+                                    name='one_active_payoff_per_payment'),
+        ]
+
+    def clean(self):
+        if self.obligation_id and (self.obligation.definition_id
+                                   or (self.undone_at is None and self.obligation.account_id != self.account_id)):
+            raise ValidationError('Choose a one-time obligation for this destination.')
+        if self.payment_id and (self.payment.destination_id != self.account_id or not self.payment.posted_on
+                                or (self.undone_at is None and self.payment.state != PaymentState.POSTED)):
+            raise ValidationError('Choose a posted payment to this destination.')
+
+    @property
+    def label(self):
+        return self.definition.name if self.definition_id else self.obligation.label
+
+    @property
+    def savings_cents(self):
+        if self.scheduled_cents is not None:
+            return self.scheduled_cents - self.payment.amount_cents
+        return None
+
+
 class TransactionKind(models.TextChoices):
     EXPENSE = 'expense', 'Expense'
     REFUND = 'refund', 'Refund'
@@ -569,8 +613,9 @@ class SpendingCategory(models.Model):
 
 
 class ClassificationRule(models.Model):
-    contains = models.CharField(max_length=120)
+    contains = models.CharField(max_length=180)
     account = models.ForeignKey(Account, on_delete=models.PROTECT, null=True, blank=True)
+    import_source_kind = models.CharField(max_length=16, choices=TransactionKind, blank=True)
     kind = models.CharField(max_length=16, choices=TransactionKind)
     custom_type = models.ForeignKey(TransactionType, on_delete=models.PROTECT, null=True, blank=True)
     category = models.ForeignKey(SpendingCategory, on_delete=models.PROTECT, null=True, blank=True)
@@ -580,10 +625,16 @@ class ClassificationRule(models.Model):
 
     class Meta:
         ordering = ['priority', 'id']
-        constraints = [models.CheckConstraint(condition=Q(category__isnull=True) | Q(kind__in=SPENDING_KINDS),
-                                              name='classification_category_for_spending')]
+        constraints = [
+            models.CheckConstraint(condition=Q(category__isnull=True) | Q(kind__in=SPENDING_KINDS),
+                                   name='classification_category_for_spending'),
+            models.CheckConstraint(condition=Q(import_source_kind='') | Q(account__isnull=False),
+                                   name='import_classification_requires_account'),
+        ]
 
     def clean(self):
+        if self.import_source_kind and not self.account_id:
+            raise ValidationError({'account': 'Choose an account for an exact import rule.'})
         if self.category_id and self.kind not in SPENDING_KINDS:
             raise ValidationError({'category': 'Categories apply to spending and refunds.'})
         if self.custom_type_id and not TransactionType.objects.filter(pk=self.custom_type_id, kind=self.kind).exists():
@@ -592,6 +643,16 @@ class ClassificationRule(models.Model):
     @property
     def type_label(self):
         return self.custom_type.label if self.custom_type_id else self.get_kind_display()
+
+
+class ResolvedImportPattern(models.Model):
+    account = models.ForeignKey(Account, on_delete=models.CASCADE)
+    description_key = models.TextField()
+    source_kind = models.CharField(max_length=16, choices=TransactionKind)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['account', 'description_key', 'source_kind'],
+                                               name='unique_resolved_import_pattern')]
 
 
 class TransactionEntry(models.Model):
@@ -630,6 +691,12 @@ class TransactionEntry(models.Model):
         return self.custom_type.label if self.custom_type_id else self.get_kind_display()
 
     @property
+    def obligation_links(self):
+        if not self.pk:
+            return ()
+        return tuple(self.linked_payments.all())
+
+    @property
     def reconciliation_current(self):
         if self.payment_id:
             payment = self.payment
@@ -640,11 +707,33 @@ class TransactionEntry(models.Model):
             receipt = self.receipt
             return ((receipt.account_id, receipt.received_on, receipt.net_cents)
                     == (self.account_id, self.posted_on, self.amount_cents))
-        return True
+        links = self.obligation_links
+        return not links or (sum(link.amount_cents for link in links) == self.amount_cents and all(
+            link.payment.state == PaymentState.POSTED
+            and (link.payment.funding_id, link.payment.destination_id, link.payment.posted_on, link.payment.amount_cents)
+            == (self.account_id, self.counterparty_id, link.posted_on, link.amount_cents) for link in links
+        ))
 
     @property
     def signed_cents(self):
         return self.amount_cents if self.kind in INFLOW_KINDS else -self.amount_cents
+
+
+class TransactionPaymentLink(models.Model):
+    transaction = models.ForeignKey(TransactionEntry, on_delete=models.CASCADE, related_name='linked_payments')
+    payment = models.OneToOneField(Payment, on_delete=models.PROTECT, related_name='obligation_transaction_link')
+    posted_on = models.DateField()
+    amount_cents = models.PositiveBigIntegerField()
+
+    class Meta:
+        constraints = [models.CheckConstraint(condition=Q(amount_cents__gt=0), name='transaction_link_positive_amount')]
+
+    def clean(self):
+        if self.transaction_id and (self.transaction.payment_id or self.transaction.receipt_id
+                                    or not self.transaction.counterparty_id):
+            raise ValidationError('Choose a transaction with a destination and no other source.')
+        if self.payment_id and TransactionEntry.objects.filter(payment_id=self.payment_id).exists():
+            raise ValidationError('This payment already belongs to another transaction.')
 
 
 class MonthlyBudget(models.Model):
@@ -741,6 +830,7 @@ class AgentGrant(models.Model):
     oauth_client = models.CharField(max_length=200, blank=True)
     oauth_subject = models.CharField(max_length=200, blank=True)
     accounts = models.ManyToManyField(Account, blank=True)
+    future_account_cutoff_id = models.PositiveBigIntegerField(null=True, editable=False)
     datasets = models.JSONField(default=list, blank=True)
     write_modes = models.JSONField(default=dict, blank=True)
     revoked_at = models.DateTimeField(null=True, blank=True)

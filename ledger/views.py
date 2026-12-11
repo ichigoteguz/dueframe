@@ -11,7 +11,7 @@ from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import OperationalError, connection, transaction
-from django.db.models import Prefetch, Q
+from django.db.models import Exists, OuterRef, Prefetch, Q
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -23,16 +23,18 @@ from .forecast import (active_savings_transfers, cash_forecast, income_dates, ne
 from .forms import (AccountForm, AllocationsFormSet, CardStatementForm, IncomeReceiptForm, IncomeScheduleForm,
                     JsonUploadForm, ObligationForm, PaymentForm, PromotionForm, QuickAmountForm, RuleForm,
                     SavingsTransferForm)
-from .models import (Account, AccountKind, Allocation, BalanceSnapshot, CardStatement, CustomAccountKind, Definition,
+from .models import (PAYOFF_ACCOUNT_KINDS, Account, AccountKind, Allocation, BalanceSnapshot, CardStatement, CustomAccountKind, Definition,
                      DepositSavingsTransfer, EVENT_FIELDS, IncomeReceipt, IncomeSchedule, ImportBatch, ImportBinding,
                      ImportEntry, Institution, Obligation, Payment, PaymentState, Promotion, Route, Rule,
                      SavingsTransferRule, TrackerPreferences)
 from .navigation import return_location
+from .payoff_views import scheduled_payoff_rule
 from .portability import csv_export, json_export, json_import
-from .services import (PAYMENT_EVENT_FIELDS, TRANSITIONS, active_obligations, advance_payment, calendar_days,
+from .services import (PAYMENT_EVENT_FIELDS, TRANSITIONS, active_obligations, active_payoffs, advance_payment, calendar_days,
                        calendar_weeks, dollars, generate_through, linked_promotion_schedule, month_of,
                        obligation_positions, planning_obligations, position, promotion_payoff, quick_payment,
-                       record_payment, refresh_future, shift_month, totals, valid_month, weekly_payment_subtotals)
+                       record_payment, refresh_future, shift_month, totals, valid_month, visible_installments,
+                       weekly_payment_subtotals, with_payoff_date)
 from .setup_review import REVIEW_STEPS, resolve_import_entry, review_queues, tracker_source
 from .statement_views import delete_original
 from .workbook import MAX_UPLOAD, load_workbook_snapshot, workbook_path
@@ -134,7 +136,7 @@ def tracker(request):
     payday = next_expected_deposit(paycheck_source, today) if paycheck_source else None
     current = valid_month(request.GET.get('month'), month_of(today))
     ensure_months(current)
-    obligations = active_obligations().filter(not_applicable=False)
+    obligations = visible_installments(active_obligations()).filter(not_applicable=False)
     destination = destination_account_filter(request, obligations)
     items = obligations.filter(billing_month=current)
     if destination['chosen_account'] is not None:
@@ -152,7 +154,7 @@ def tracker(request):
     for item, state in obligation_positions(items, today):
         if raw_status == 'open' and state.closed or raw_status == 'completed' and not state.closed:
             continue
-        if raw_status == 'review' and not (item.source_unverified or state.target is None and not state.closed):
+        if raw_status == 'review' and (item.early_payoff_on or not (item.source_unverified or state.target is None and not state.closed)):
             continue
         pending = any(a.payment.state in (PaymentState.PROCESSING, PaymentState.SCHEDULED) for a in item.allocations.all())
         due_by_payday = bool(payday and item.due_on and today <= item.due_on <= payday and not state.closed)
@@ -457,9 +459,14 @@ def edit_definition(request, pk=None):
         review = list(evidence.filter(batch_id=latest).order_by('key'))
         for entry in review:
             entry.day = entry.key.rsplit('-', 1)[-1].lstrip('0')
+    payoff_rule = scheduled_payoff_rule(definition) if definition and not reviewing else None
+    payoff = active_payoffs().filter(definition=definition, account_id=payoff_rule.account_id).exists() if payoff_rule else False
+    payoff_action = payoff_rule and (payoff or payoff_rule.account.kind in PAYOFF_ACCOUNT_KINDS)
     return render(request, 'ledger/form.html', {
         'form': form, 'title': 'Review imported schedule' if reviewing else ('Edit recurring obligation' if pk else 'New recurring obligation'),
         'back': 'definitions', 'source_review': review, 'setup_step': 'schedules' if reviewing else None,
+        'early_payoff_href': reverse('definition_payoff', args=[pk], query={'next': request.get_full_path()}) if payoff_action else '',
+        'has_early_payoff': payoff,
         'instruction': ('Use a bill or statement to verify the frequency, dates, and any fixed amount. '
                         'Check Active to generate future obligations, or save as inactive if this obligation no longer recurs.')
                        if reviewing else 'Weekly and every-two-weeks schedules repeat from the first due date. Leave the amount blank for variable bills.',
@@ -471,16 +478,20 @@ def edit_definition(request, pk=None):
 def edit_obligation(request, pk=None):
     today = timezone.localdate()
     month = valid_month(request.GET.get('month'), month_of(today))
-    item = (get_object_or_404(Obligation.objects.select_related('account', 'card_statement'), pk=pk, retired=False)
+    item = (get_object_or_404(active_obligations(), pk=pk)
             if pk else Obligation(billing_month=month))
+    payoff_on = getattr(item, 'early_payoff_on', None)
     reviewing = pk and item.source_unverified and request.GET.get('review') == 'amounts'
     initial = {'confirmed': dollars(item.expected_cents), 'verify_amount': True} if reviewing else None
     payment_position = position(item, today) if pk else None
     promotional_target = payment_position.target if payment_position and payment_position.target_source == 'promotion' else None
     form = ObligationForm(request.POST if request.method == 'POST' else None, instance=item, initial=initial,
                           promotional_target=promotional_target)
+    account_before = item.account_id
     if request.method == 'POST' and form.is_valid():
-        if item.not_applicable and item.allocations.exclude(payment__state__in=[PaymentState.CANCELED, PaymentState.REVERSED]).exists():
+        if payoff_on and (item.not_applicable or item.account_id != account_before):
+            form.add_error(None, 'Undo the early payoff before changing the destination or marking this obligation not applicable.')
+        elif item.not_applicable and item.allocations.exclude(payment__state__in=[PaymentState.CANCELED, PaymentState.REVERSED]).exists():
             form.add_error('not_applicable', 'Remove or reverse active payments before marking this obligation not applicable.')
         else:
             item.edited = True
@@ -490,7 +501,10 @@ def edit_obligation(request, pk=None):
             messages.success(request, 'Obligation saved.')
             return redirect('setup_step', step='amounts') if reviewing else redirect(
                 return_location(request, tracker_url(item.billing_month)))
+    payoff_action = pk and not reviewing and not item.not_applicable and (payoff_on or item.account.kind in PAYOFF_ACCOUNT_KINDS)
     return render(request, 'ledger/form.html', {'form': form, 'title': 'Edit obligation' if pk else 'Add one-time obligation',
+                                               'early_payoff_href': reverse('obligation_payoff', args=[pk], query={'next': request.get_full_path()}) if payoff_action else '',
+                                               'has_early_payoff': bool(payoff_on),
                                                'back': 'tracker', 'item': item if pk else None,
                                                'back_href': None if reviewing else return_location(request, tracker_url(item.billing_month)),
                                                'payment_position': payment_position,
@@ -586,8 +600,13 @@ def post_quick_payment(request, pk):
 @login_required
 @require_safe
 def payments(request):
-    history = Payment.objects.select_related('funding', 'destination').prefetch_related(
-        Prefetch('allocations', queryset=Allocation.objects.select_related('obligation')))
+    payoff_destinations = active_payoffs().filter(account_id=OuterRef('destination_id'))
+    history = Payment.objects.select_related('funding', 'destination').annotate(
+        payoff_at_destination=Exists(payoff_destinations),
+    ).prefetch_related(
+        Prefetch('allocations__obligation', queryset=with_payoff_date(Obligation.objects.all())),
+        'early_payoffs__definition', 'early_payoffs__obligation',
+    )
     chosen = request.GET.get('state', '')
     if chosen in PaymentState.values:
         history = history.filter(state=chosen)

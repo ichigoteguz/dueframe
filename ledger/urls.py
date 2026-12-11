@@ -3,7 +3,7 @@ from django.urls import path, register_converter
 from django.views.generic import TemplateView
 
 from . import agent_mcp, agent_views, bank_views, planning_views, reminder_views, statement_views, transaction_type_views, views
-from . import update_views
+from . import payoff_views, update_views
 
 
 class DigestConverter:
@@ -37,13 +37,16 @@ urlpatterns = [
     path('obligations/', views.definitions, name='definitions'),
     path('obligations/new/', views.edit_definition, name='definition_new'),
     path('obligations/<int:pk>/', views.edit_definition, name='definition_edit'),
+    path('obligations/<int:pk>/payoff/', payoff_views.early_payoff, {'recurring': True}, name='definition_payoff'),
     path('tracker/new/', views.edit_obligation, name='obligation_new'),
     path('tracker/<int:pk>/', views.edit_obligation, name='obligation_edit'),
+    path('tracker/<int:pk>/payoff/', payoff_views.early_payoff, name='obligation_payoff'),
     path('tracker/<int:pk>/amount/', views.edit_amount, name='obligation_amount'),
     path('tracker/<int:pk>/post/', views.post_quick_payment, name='obligation_post'),
     path('payments/', views.payments, name='payments'),
     path('payments/new/', views.new_payment, name='payment_new'),
     path('payments/<int:pk>/state/', views.change_payment, name='payment_state'),
+    path('payments/payoff/<int:pk>/undo/', payoff_views.undo_early_payoff, name='payoff_undo'),
     path('forecast/', views.forecast, name='forecast'),
     path('income/', views.income, name='income'),
     path('income/new/', views.edit_income, name='income_new'),
@@ -61,10 +64,13 @@ urlpatterns = [
     path('transactions/<int:pk>/merge-repayment/', planning_views.merge_repayment, name='transaction_merge_repayment'),
     path('transactions/<int:pk>/delete/', planning_views.delete_transaction, name='transaction_delete'),
     path('transactions/<int:pk>/keep-manual/', planning_views.unlink_transaction, name='transaction_unlink'),
+    path('transactions/<int:pk>/obligations/', planning_views.link_obligations, name='transaction_obligations'),
     path('transactions/from/<str:source_type>/<int:source_pk>/', planning_views.edit_transaction, name='transaction_from_source'),
     path('transactions/reconcile/', planning_views.reconciliation, name='reconciliation'),
     path('transactions/reconcile/<str:source_type>/<int:source_pk>/', planning_views.link_transaction, name='transaction_link'),
     path('transactions/classification/', planning_views.classification, name='classification'),
+    path('transactions/classification/suggestions/<int:pk>/', planning_views.review_classification_suggestion,
+         name='classification_suggestion'),
     path('transactions/classification/<str:item>/new/', planning_views.edit_classification, name='classification_new'),
     path('transactions/classification/<str:item>/<int:pk>/', planning_views.edit_classification, name='classification_edit'),
     path('budgets/', planning_views.budgets, name='budgets'),

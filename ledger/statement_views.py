@@ -13,6 +13,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from . import plaid
 from .card_repayments import posting_gap
+from .import_classification import import_type_defaults
 from .models import Account, BankRefresh, StatementImport, TransactionKind
 from .statement_imports import (MAX_PDF_BYTES, PDF_ACCOUNT_KINDS, SUMMARY_LABELS, commit_statement, match_candidates,
                                pdf_imports, pdf_path, stage_pdf, statement_summary)
@@ -42,19 +43,21 @@ def statement_imports(request):
 @login_required
 @require_safe
 def import_history(request):
-    status = request.GET.get('status')
-    if status not in ('reviewed', 'deleted'):
-        status = 'pending'
+    requested_status = request.GET.get('status')
+    status = requested_status
     batches = StatementImport.objects.filter(deleted_at__isnull=status != 'deleted').select_related('account')
     if status != 'deleted':
-        batches = batches.filter(committed_at__isnull=status == 'pending')
-    if status == 'pending':
-        batches = batches.order_by('account__name', 'account_id', '-id')
+        pending = batches.filter(committed_at__isnull=True)
+        if status not in ('pending', 'reviewed'):
+            status = 'pending' if pending.exists() else 'reviewed'
+        batches = (pending.order_by('account__name', 'account_id', '-id') if status == 'pending'
+                   else batches.filter(committed_at__isnull=False))
     page = Paginator(batches, 25).get_page(request.GET.get('page'))
     bank_enabled = plaid.configured()
     refresh = BankRefresh.objects.filter(mode=settings.PLAID_MODE).first() if bank_enabled else None
     return render(request, 'ledger/import_history.html', {
         'status': status, 'page': page, 'refresh': refresh, 'bank_enabled': bank_enabled,
+        'show_refresh': status == 'pending' or status != requested_status,
     })
 
 
@@ -83,14 +86,19 @@ def review_statement_import(request, pk):
     summary = [(label, batch.summary.get(key), key.endswith('_cents')) for key, label in SUMMARY_LABELS.items()]
     draft, existing = statement_summary(batch)
     summary_kind = 'statement' if batch.account.kind == 'credit' else 'balance snapshot'
+    kinds = available_types() if not batch.committed_at else []
+    defaults = (import_type_defaults(batch.account_id, rows, {item['value'] for item in kinds})
+                if request.method == 'GET' and not batch.committed_at else {})
     items = []
     for row in rows:
         candidates, exact, pairs = matches.get(row.pk, ([], None, {}))
+        action, selected = selections[row.pk]
+        selected, hint = defaults.get(row.pk, (selected, ''))
         items.append((row, [(entry, posting_gap(row.posted_on, entry.posted_on), pairs.get(entry.pk)) for entry in candidates],
                       exact, bool(pairs), any(match.kind == TransactionKind.CARD_PAYMENT for match in pairs.values()),
-                      *selections[row.pk]))
+                      action, selected, hint))
     return render(request, 'ledger/statement_import_review.html', {
-        'batch': batch, 'items': items, 'errors': errors, 'kinds': available_types(), 'summary': summary,
+        'batch': batch, 'items': items, 'errors': errors, 'kinds': kinds, 'summary': summary,
         'type_form': TransactionTypeForm(prefix='new-type') if not batch.committed_at else None,
         'has_summary': bool(batch.summary), 'summary_kind': summary_kind, 'save_summary': bool(draft),
         'existing': existing, 'has_pdf': has_pdf,

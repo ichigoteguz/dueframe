@@ -8,6 +8,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.paginator import Paginator
 from django.db import transaction
+from django.db.models import Max
 from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
@@ -22,10 +23,15 @@ from .models import Account, AgentChange, AgentGrant
 class AgentGrantForm(forms.ModelForm):
     datasets = forms.MultipleChoiceField(label='Readable data', choices=[(name, name.title()) for name in DATASETS],
                                          required=False, widget=forms.CheckboxSelectMultiple)
+    include_future_accounts = forms.BooleanField(
+        required=False, label='Include future accounts',
+        help_text='Automatically authorize accounts added after you turn this on. Select any earlier accounts above. '
+                  'Turning this off removes automatic access and keeps explicitly selected accounts.',
+    )
 
     class Meta:
         model = AgentGrant
-        fields = ('name', 'oauth_client', 'oauth_subject', 'accounts', 'datasets')
+        fields = ('name', 'oauth_client', 'oauth_subject', 'accounts', 'include_future_accounts', 'datasets')
         widgets = {'accounts': forms.CheckboxSelectMultiple}
         labels = {'oauth_client': 'Hosted OAuth client ID', 'oauth_subject': 'Hosted OAuth subject',
                   'accounts': 'Authorized accounts'}
@@ -35,6 +41,7 @@ class AgentGrantForm(forms.ModelForm):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.fields['accounts'].queryset = Account.objects.available()
+        self.initial['include_future_accounts'] = self.instance.future_account_cutoff_id is not None
         for name in ('oauth_client', 'oauth_subject'):
             self.fields[name].disabled = bool(self.instance.pk) or not settings.AGENT_PUBLIC_ORIGIN
         for name, label in WRITE_OPERATIONS.items():
@@ -76,6 +83,11 @@ def edit_agent(request, pk=None):
     form = AgentGrantForm(request.POST if request.method == 'POST' else None, instance=grant)
     if request.method == 'POST' and form.is_valid():
         item = form.save(commit=False)
+        if not form.cleaned_data['include_future_accounts']:
+            item.future_account_cutoff_id = None
+        elif item.future_account_cutoff_id is None:
+            # SQLite assigns increasing account IDs. The write transaction serializes this cutoff with account creation.
+            item.future_account_cutoff_id = Account.objects.aggregate(latest=Max('pk', default=0))['latest']
         item.write_modes = {name: form.cleaned_data[name] for name in WRITE_OPERATIONS if form.cleaned_data[name]}
         token = None
         if not pk and not item.oauth_client:

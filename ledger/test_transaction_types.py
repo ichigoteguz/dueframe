@@ -66,3 +66,22 @@ class TransactionTypeTests(TestCase):
         self.account.delete()
         self.assertEqual(json_import(export), 4)
         self.assertEqual(TransactionEntry.objects.get().type_label, 'Work income › Annual bonus')
+
+    def test_main_type_filter_includes_archived_and_active_children(self):
+        parent = TransactionType.objects.create(name='Household', kind='expense')
+        child = TransactionType.objects.create(name='Utilities', kind='expense', parent=parent)
+        archived = TransactionType.objects.create(name='Internet', kind='expense', parent=parent, archived=True)
+        unrelated = TransactionType.objects.create(name='Travel', kind='expense')
+        entries = [TransactionEntry.objects.create(account=self.account, posted_on=self.on, description=kind.name,
+                                                    kind='expense', custom_type=kind, amount_cents=100)
+                   for kind in (parent, child, archived, unrelated)]
+
+        def filtered(types, expected):
+            response = self.client.get(reverse('transactions'), {'kind': types})
+            self.assertCountEqual(list(response.context['page']), expected)
+            self.assertCountEqual(response.context['selected'], types)
+
+        filtered([f'custom:{parent.pk}'], entries[:3])
+        filtered([f'custom:{child.pk}'], [entries[1]])
+        filtered([f'custom:{parent.pk}', f'custom:{child.pk}'], entries[:3])
+        filtered(['expense', f'custom:{parent.pk}'], entries)

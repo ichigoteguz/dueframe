@@ -4,7 +4,7 @@ import re
 import tempfile
 from dataclasses import dataclass, field
 from datetime import date, timedelta
-from decimal import Decimal
+from decimal import Decimal, DecimalException
 from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -13,6 +13,7 @@ from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 from .models import AccountKind, BankAccountMapping, StatementImport, StatementImportRow
 from .pdf_statement import transaction_kind
@@ -51,7 +52,8 @@ def call(path, data):
     except (OSError, ValueError) as error:
         raise PlaidError('Dueframe could not read the Plaid secret file.') from error
     payload = json.dumps({**data, 'client_id': settings.PLAID_CLIENT_ID, 'secret': secret})
-    connection = HTTPSConnection(f'{environment()}.plaid.com', timeout=12)
+    timeout = 40 if path == '/accounts/balance/get' else 12
+    connection = HTTPSConnection(f'{environment()}.plaid.com', timeout=timeout)
     try:
         connection.request('POST', path, payload, {'Content-Type': 'application/json'})
         response = connection.getresponse()
@@ -231,6 +233,43 @@ def bank_accounts(access):
     except (AttributeError, KeyError, TypeError, ValueError) as error:
         raise PlaidError('Plaid returned an unsupported account list.') from error
     return accounts
+
+
+def current_balances(access, account_ids):
+    oldest = timezone.now() - timedelta(days=7)
+    result = call('/accounts/balance/get', {
+        'access_token': access, 'options': {
+            'account_ids': account_ids, 'min_last_updated_datetime': oldest.strftime('%Y-%m-%dT%H:%M:%SZ'),
+        },
+    })
+    accounts = result.get('accounts')
+    if not isinstance(accounts, list):
+        raise PlaidError('Plaid returned an unsupported balance response.')
+
+    today = timezone.localdate()
+    balances = {}
+    for account in accounts:
+        if not isinstance(account, dict) or account.get('account_id') not in account_ids:
+            continue
+        data = account.get('balances')
+        if not isinstance(data, dict) or data.get('iso_currency_code') != 'USD':
+            continue
+        amount = data.get('current')
+        if type(amount) not in (int, Decimal):
+            continue
+        try:
+            updated = data.get('last_updated_datetime')
+            as_of = today
+            if updated is not None:
+                parsed = parse_datetime(updated)
+                if parsed is None or timezone.is_naive(parsed):
+                    continue
+                as_of = timezone.localdate(parsed)
+            if as_of <= today:
+                balances[account['account_id']] = (cents(amount), as_of)
+        except (ValidationError, DecimalException, ValueError, TypeError, OverflowError):
+            continue
+    return balances
 
 
 def posted_transactions(access, bank, day_count):

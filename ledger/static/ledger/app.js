@@ -127,6 +127,24 @@ if (addAllocation) {
   });
 }
 
+const split = document.querySelector('[data-obligation-split]');
+if (split) {
+  const fields = [...split.querySelectorAll('input[name^="amount_"]')];
+  const allocated = split.querySelector('[data-split-allocated]');
+  const remainder = split.querySelector('[data-split-remainder]');
+  if (allocated && remainder) {
+    const total = Number(split.dataset.totalCents);
+    const money = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' });
+    const updateSplit = () => {
+      const used = fields.reduce((sum, field) => sum + Math.round((field.valueAsNumber || 0) * 100), 0);
+      allocated.textContent = money.format(used / 100);
+      remainder.textContent = used > total ? money.format((used - total) / 100) + ' over total' : money.format((total - used) / 100);
+    };
+    split.addEventListener('input', updateSplit);
+    updateSplit();
+  }
+}
+
 const typeDialog = document.querySelector('[data-type-dialog]');
 if (typeDialog && typeof typeDialog.showModal === 'function') {
   const form = typeDialog.querySelector('form');

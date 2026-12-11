@@ -124,6 +124,14 @@ button, select, summary { cursor: pointer; }
 .primary:hover { background: var(--button-hover); }
 .secondary { background: var(--paper); color: var(--green); border-color: var(--field-border); }
 .secondary:hover { background: var(--surface-muted); }
+.main nav > a[aria-current]:not([aria-current='false']) {
+  background: var(--button-bg);
+  border-color: var(--button-bg);
+  color: var(--button-ink);
+  font-weight: 750;
+  text-decoration: underline;
+  text-decoration-thickness: .12em;
+}
 .compact { min-height: 35px; font-size: .81rem; padding: .36rem .55rem; }
 .square { min-width: 36px; min-height: 36px; padding: 0; font-size: 1.3rem; }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
@@ -221,7 +229,6 @@ input::placeholder { color: var(--muted); opacity: 1; }
 .tracker-actions { min-width: 139px; }
 .segmented { display: flex; background: var(--surface-muted); padding: 3px; border-radius: 9px; }
 .segmented a { min-width: 60px; padding: .31rem .49rem; text-align: center; font-size: .87rem; font-weight: 650; text-decoration: none; border-radius: 6px; }
-.segmented [aria-current] { background: var(--paper); box-shadow: 0 1px 3px #1c332314; }
 .event-filters { align-items: center; }
 .check-label { display: inline-flex; align-items: center; gap: .35rem; }
 .event-dot, .calendar-event { --event-marker: var(--due-marker); }
@@ -342,7 +349,6 @@ dt { color: var(--muted); font-size: .77rem; }
 .import-body h2 { margin-bottom: .55rem; }
 .setup-steps { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .5rem; margin-bottom: 1rem; }
 .setup-steps a { display: flex; flex-direction: column; align-items: start; gap: .35rem; padding: .6rem .75rem; border: 1px solid var(--line); border-radius: 9px; background: var(--paper); text-decoration: none; font-weight: 650; }
-.setup-steps [aria-current] { border-color: var(--mint-border); background: var(--mint); color: var(--ink); }
 .setup-review-panel .event-list { padding-bottom: .35rem; }
 .setup-guide-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(270px, 100%), 1fr)); gap: .65rem; }
 .setup-guide-grid .actions { gap: .85rem; }

@@ -122,7 +122,7 @@ def bank_connection(request):
                         raise ValidationError('Choose a Dueframe account of the same type as the bank account.')
                     if action == 'match':
                         plaid.save_account_match(selected, account)
-                        messages.success(request, 'Account matched. Use Refresh all connections to queue its activity.')
+                        messages.success(request, 'Account matched. Use Refresh all connections to update its balance and queue new activity.')
                         return redirect('bank_connection')
                     rows = plaid.posted_transactions(connection.access_token, selected, form.cleaned_data['days'])
                     if batch := plaid.stage_preview(selected, account, rows):

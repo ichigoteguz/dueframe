@@ -4,6 +4,7 @@ from urllib.parse import urlencode
 
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
+from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import transaction
 from django.db.models import Q
@@ -14,15 +15,19 @@ from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from .card_repayments import merge_candidates, repayment_candidates, review_merge_candidates
-from .models import (BalanceSnapshot, ClassificationRule, DebtKind, DebtPlan, IncomeReceipt, MonthlyBudget,
-                     Payment, PaymentState, PayoffQuote, SpendingCategory, TransactionEntry, TransactionKind)
+from .import_classification import pattern_key, suggested_rules
+from .models import (Account, BalanceSnapshot, ClassificationRule, DebtKind, DebtPlan, IncomeReceipt, MonthlyBudget,
+                     Payment, PaymentState, PayoffQuote, ResolvedImportPattern, SpendingCategory, StatementImportRow,
+                     TransactionEntry, TransactionKind)
 from .navigation import return_location
+from .obligation_reconciliation import (PAYMENT_KINDS, AllocateObligationsForm, DestinationForm, RecordedPaymentsForm,
+                                        destination_matches, linkable_transactions, save_obligation_links)
 from .planning import (matches_transaction_source, monthly_history, payment_source, receipt_source, simulate_debt,
                        transaction_match_key)
 from .planning_forms import (ClassificationRuleForm, DebtPlanForm, DebtScenarioForm, MonthlyBudgetForm, PayoffQuoteForm,
                              SpendingCategoryForm, TransactionForm)
 from .services import dollars, month_of, shift_month, valid_month
-from .transaction_types import TransactionTypeForm, available_types
+from .transaction_types import TransactionTypeForm, available_types, resolve_type
 
 
 def chosen_month(request):
@@ -38,7 +43,8 @@ def month_context(month):
 
 
 def transaction_records():
-    return TransactionEntry.objects.select_related('account', 'counterparty', 'category', 'payment', 'receipt', 'custom_type__parent')
+    return TransactionEntry.objects.select_related('account', 'counterparty', 'category', 'payment', 'receipt',
+                                                   'custom_type__parent').prefetch_related('linked_payments__payment')
 
 
 def posted_payments():
@@ -72,11 +78,12 @@ def transactions(request):
     if selected:
         builtin = [kind for kind in selected if kind in TransactionKind.values]
         custom = [kind.removeprefix('custom:') for kind in selected if kind.startswith('custom:')]
-        entries = entries.filter(Q(kind__in=builtin) | Q(custom_type_id__in=custom))
+        entries = entries.filter(Q(kind__in=builtin) | Q(custom_type_id__in=custom) | Q(custom_type__parent_id__in=custom))
     page = Paginator(entries, 35).get_page(request.GET.get('page'))
     month_query = '&' + urlencode({'kind': selected}, doseq=True) if selected else ''
     return render(request, 'ledger/transactions.html', {**month_context(month), 'page': page, 'selected': selected,
-                                                        'kinds': kinds, 'month_query': month_query})
+                                                        'kinds': kinds, 'month_query': month_query,
+                                                        'payment_kinds': PAYMENT_KINDS})
 
 
 @login_required
@@ -89,6 +96,8 @@ def edit_transaction(request, pk=None, source_type=None, source_pk=None):
     return_to = return_location(request)
     if source:
         existing = getattr(source.record, 'transaction_entry', None)
+        if source.type == 'payment' and (link := getattr(source.record, 'obligation_transaction_link', None)):
+            existing = link.transaction
         if existing:
             return redirect(reverse('transaction_edit', args=[existing.pk], query={'next': return_to} if return_to else None))
         if source.kind == TransactionKind.CARD_PAYMENT:
@@ -101,7 +110,7 @@ def edit_transaction(request, pk=None, source_type=None, source_pk=None):
         source = payment_source(entry.payment)
     elif entry.receipt_id and entry.receipt.net_cents > 0:
         source = receipt_source(entry.receipt)
-    elif entry.payment_id or entry.receipt_id:
+    elif entry.payment_id or entry.receipt_id or (entry.obligation_links and not entry.reconciliation_current):
         messages.error(request, 'This source can no longer be reconciled. Use Keep as manual on the transaction if it should stay in your reports.')
         return redirect(return_to or month_url('transactions', month_of(entry.posted_on)))
 
@@ -125,12 +134,14 @@ def reconciliation(request):
     month = chosen_month(request)
     end = shift_month(month, 1)
     margin = timedelta(days=7)
-    manual = TransactionEntry.objects.filter(posted_on__gte=month - margin, posted_on__lt=end + margin, payment__isnull=True,
-                                              receipt__isnull=True).select_related('account')
+    manual = TransactionEntry.objects.filter(posted_on__gte=month - margin, posted_on__lt=end + margin,
+                                              payment__isnull=True, receipt__isnull=True,
+                                              linked_payments__isnull=True).select_related('account')
     matches = defaultdict(list)
     for entry in manual:
         matches[transaction_match_key(entry)].append(entry)
-    payments = posted_payments().filter(posted_on__gte=month, posted_on__lt=end, transaction_entry__isnull=True)
+    payments = posted_payments().filter(posted_on__gte=month, posted_on__lt=end, transaction_entry__isnull=True,
+                                       obligation_transaction_link__isnull=True)
     receipts = recorded_receipts().filter(received_on__gte=month, received_on__lt=end, transaction_entry__isnull=True)
     sources = sorted([*(payment_source(payment) for payment in payments), *(receipt_source(receipt) for receipt in receipts)],
                      key=lambda source: source.posted_on, reverse=True)
@@ -142,8 +153,12 @@ def reconciliation(request):
                           if matches_transaction_source(entry, source)]
         rows.append((source, candidates))
     back = return_location(request)
+    entries = (linkable_transactions().filter(posted_on__gte=month, posted_on__lt=end)
+               .select_related('account', 'counterparty', 'custom_type__parent'))
+    link_page = Paginator(entries, 15).get_page(request.GET.get('link_page'))
     return render(request, 'ledger/reconciliation.html', {**month_context(month), 'rows': rows,
                   'back_href': back or month_url('transactions', month),
+                  'obligation_link_page': link_page,
                   'merge_pairs': review_merge_candidates(month, end),
                   'month_query': '&' + urlencode({'next': back}) if back else ''})
 
@@ -154,13 +169,15 @@ def reconciliation(request):
 def link_transaction(request, source_type, source_pk):
     source = source_record(source_type, source_pk)
     back = return_location(request, month_url('reconciliation', month_of(source.posted_on)))
-    if getattr(source.record, 'transaction_entry', None):
+    if (getattr(source.record, 'transaction_entry', None)
+            or (source.type == 'payment' and getattr(source.record, 'obligation_transaction_link', None))):
         return redirect(back)
     try:
         pk = int(request.POST.get('entry', ''))
     except (TypeError, ValueError):
         pk = None
-    entry = transaction_records().filter(pk=pk, payment__isnull=True, receipt__isnull=True).first()
+    entry = transaction_records().filter(pk=pk, payment__isnull=True, receipt__isnull=True,
+                                         linked_payments__isnull=True).first()
     if not entry or not matches_transaction_source(entry, source):
         messages.error(request, 'Choose a transaction with the same account, amount, and direction within the allowed dates.')
         return redirect(back)
@@ -179,6 +196,43 @@ def link_transaction(request, source_type, source_pk):
 
 
 @login_required
+@require_http_methods(['GET', 'POST'])
+@transaction.atomic
+def link_obligations(request, pk):
+    entry = get_object_or_404(transaction_records(), pk=pk)
+    back = return_location(request, month_url('transactions', month_of(entry.posted_on)))
+    if entry.obligation_links:
+        return render(request, 'ledger/link_obligations.html', {'entry': entry, 'back_href': back})
+    if entry.payment_id or entry.receipt_id or entry.kind not in PAYMENT_KINDS:
+        raise Http404
+    post = request.POST if request.method == 'POST' else None
+    destination_form = DestinationForm(entry, post if post is not None else
+                                       request.GET if 'destination' in request.GET else None)
+    destination = entry.counterparty
+    if destination and (not destination_matches(entry, destination)
+                        or (post and post.get('destination', str(destination.pk)) != str(destination.pk))):
+        destination = None
+    elif destination is None and destination_form.is_bound and destination_form.is_valid():
+        destination = destination_form.cleaned_data['destination']
+    allocate = recorded = None
+    if destination:
+        mode = post.get('mode') if post is not None else None
+        allocate = AllocateObligationsForm(entry, destination, post if mode == 'allocate' else None)
+        recorded = RecordedPaymentsForm(entry, destination, post if mode == 'recorded' else None)
+        form = {'allocate': allocate, 'recorded': recorded}.get(mode)
+        if form and form.is_valid():
+            try:
+                save_obligation_links(entry, destination, form)
+            except ValidationError as error:
+                form.add_error(None, error)
+            else:
+                messages.success(request, 'Obligations linked to the transaction.')
+                return redirect(reverse('transaction_obligations', args=[pk], query={'next': back}))
+    return render(request, 'ledger/link_obligations.html', {'entry': entry, 'back_href': back,
+                  'destination_form': destination_form, 'destination': destination, 'allocate': allocate, 'recorded': recorded})
+
+
+@login_required
 @require_POST
 @transaction.atomic
 def unlink_transaction(request, pk):
@@ -187,6 +241,7 @@ def unlink_transaction(request, pk):
         entry.payment = None
         entry.receipt = None
         entry.save(update_fields=['payment', 'receipt'])
+        entry.linked_payments.all().delete()
         messages.success(request, 'Transaction kept as a manual record.')
     return redirect(return_location(request, month_url('transactions', month_of(entry.posted_on))))
 
@@ -232,11 +287,54 @@ def delete_transaction(request, pk):
 @login_required
 @require_safe
 def classification(request):
+    labels = {item['value']: item['label'] for item in available_types()}
+    suggestions = sorted(suggested_rules(labels),
+                         key=lambda item: (-item.date_count, item.description.casefold(), item.row_id))
+    page = Paginator(suggestions, 20).get_page(request.GET.get('suggestions'))
+    accounts = Account.objects.in_bulk({item.account_id for item in page})
+    source_labels = dict(TransactionKind.choices)
     return render(request, 'ledger/classification.html', {
         'rules': ClassificationRule.objects.select_related('account', 'category', 'custom_type__parent'),
         'categories': SpendingCategory.objects.all(),
+        'suggestion_page': page,
+        'suggestions': [(item, accounts[item.account_id], labels[item.type_value], source_labels[item.source_kind])
+                        for item in page],
         'back_href': return_location(request, reverse('transactions')),
     })
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+@transaction.atomic
+def review_classification_suggestion(request, pk):
+    row = get_object_or_404(StatementImportRow.objects.select_related('batch'), pk=pk)
+    account_id = row.batch.account_id
+    key = pattern_key(account_id, row.description, row.kind)
+    _, description_key, source_kind = key
+    types = {item['value'] for item in available_types()}
+    pattern = next(iter(suggested_rules(types, account_id, keys={key})), None)
+    back = reverse('classification') + '#suggested-rules'
+    if pattern is None or pattern.row_id != row.pk:
+        messages.info(request, 'That suggested rule is no longer available.')
+        return redirect(back)
+    decision = {'account_id': account_id, 'description_key': description_key, 'source_kind': source_kind}
+    if request.method == 'POST' and request.POST.get('decision') == 'dismiss':
+        ResolvedImportPattern.objects.get_or_create(**decision)
+        messages.success(request, 'Suggested rule dismissed.')
+        return redirect(back)
+
+    kind, custom_type = resolve_type(pattern.type_value)
+    draft = ClassificationRule(contains=pattern.description, account_id=account_id, import_source_kind=row.kind,
+                               kind=kind, custom_type=custom_type)
+    form = ClassificationRuleForm(request.POST if request.method == 'POST' else None, instance=draft)
+    if request.method == 'POST' and form.is_valid():
+        form.save()
+        ResolvedImportPattern.objects.get_or_create(**decision)
+        messages.success(request, 'Classification rule saved.')
+        return redirect(back)
+    return edit_form(request, form, 'Review suggested rule', back, save_label='Approve rule',
+                     instruction='Review or edit the rule before saving. The suggested match uses the full description, account, and source type.',
+                     type_form=TransactionTypeForm(prefix='new-type'))
 
 
 @login_required

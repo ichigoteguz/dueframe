@@ -36,14 +36,18 @@
           <td data-label="Type">{{ entry.type_label }}{% if entry.category %}<small>{{ entry.category }}</small>{% endif %}</td>
           <td data-label="Amount">{{ entry.signed_cents|money }}</td>
           <td data-label="Record">
-            {% if entry.payment_id or entry.receipt_id %}
+            {% if entry.payment_id or entry.receipt_id or entry.obligation_links %}
               {% if entry.reconciliation_current %}<span class="status green">Reconciled</span>
               {% else %}
                 <span class="status amber">Source changed</span>
                 <form method="post" action="{% url 'transaction_unlink' entry.pk %}?next={{ return_query }}">{% csrf_token %}<button class="button secondary compact" type="submit">Keep as manual</button></form>
               {% endif %}
             {% else %}<span class="status neutral">Manual</span>{% endif %}
-            {% if entry.kind == 'card_payment' or entry.kind == 'transfer' %}<small><a href="{% url 'transaction_merge_repayment' entry.pk %}?next={{ return_query }}">{% if entry.kind == 'card_payment' %}Merge repayment{% else %}Merge transfer{% endif %}</a></small>{% endif %}
+            {% if entry.obligation_links %}<small><a href="{% url 'transaction_obligations' entry.pk %}?next={{ return_query }}">View linked obligations</a></small>
+            {% else %}
+              {% if not entry.payment_id and not entry.receipt_id and entry.kind in payment_kinds %}<small><a href="{% url 'transaction_obligations' entry.pk %}?next={{ return_query }}">Link obligations</a></small>{% endif %}
+              {% if entry.kind == 'card_payment' or entry.kind == 'transfer' %}<small><a href="{% url 'transaction_merge_repayment' entry.pk %}?next={{ return_query }}">{% if entry.kind == 'card_payment' %}Merge repayment{% else %}Merge transfer{% endif %}</a></small>{% endif %}
+            {% endif %}
             <small><a href="{% url 'transaction_delete' entry.pk %}?next={{ return_query }}">Delete transaction</a></small>
           </td>
         </tr>

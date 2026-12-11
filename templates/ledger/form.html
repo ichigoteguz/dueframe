@@ -5,6 +5,7 @@
 {% if source_review %}<section class="panel source-notes"><div class="panel-head"><h2>Workbook suggestions</h2></div><ul>{% for row in source_review %}<li>Day {{ row.day }} · {{ row.source_value }} <code>({{ row.cell }})</code></li>{% endfor %}</ul></section>{% endif %}
 {% if item.source_unverified %}<p class="notice">This amount came from the workbook. Confirm it with your records before treating it as outstanding.</p>{% endif %}
 {% if item.legacy_complete %}<p class="notice">The workbook recorded this obligation as paid. The amount and posting date were left blank.</p>{% endif %}
+{% if early_payoff_href %}<p><a class="button secondary" href="{{ early_payoff_href }}">{% if has_early_payoff %}View early payoff{% else %}Record early payoff{% endif %}</a></p>{% endif %}
 {% if payment_position.uses_interest_target and payment_position.remaining is not None %}<p class="notice"><strong>{{ payment_position.remaining|money }}</strong> left to pay toward the {{ payment_position.target|money }} interest-avoidance target.</p>{% endif %}
 {% if linked_statement %}<p class="quiet"><a href="{% url 'statement_edit' linked_statement.account_id linked_statement.pk %}?next={{ request.get_full_path|urlencode:'' }}">Statement closed {{ linked_statement.closed_on|date:'M j, Y' }}</a>{% if linked_statement.minimum_cents is not None %} · Minimum payment {{ linked_statement.minimum_cents|money }}{% endif %}</p>{% endif %}
 <form method="post" class="panel edit-form">

@@ -6,7 +6,7 @@
   <a class="button secondary" href="{% url 'income' %}">Manage income</a>
 </header>
 <nav class="actions account-filters" aria-label="Forecast window">
-  {% for days in windows %}<a class="button {% if window == days %}primary{% else %}secondary{% endif %}" href="?days={{ days }}" {% if window == days %}aria-current="page"{% endif %}>{{ days }} days</a>{% endfor %}
+  {% for days in windows %}<a class="button secondary" href="?days={{ days }}" {% if window == days %}aria-current="page"{% endif %}>{{ days }} days</a>{% endfor %}
 </nav>
 <div class="cash-flow-panels">
 {% if unassigned %}

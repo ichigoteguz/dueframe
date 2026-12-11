@@ -6,18 +6,18 @@
   {% if bank_enabled %}{% include 'ledger/bank_refresh_button.html' %}{% endif %}
 </header>
 <nav class="actions account-filters" aria-label="Import status">
-  <a class="button secondary" href="{% url 'import_history' %}" {% if status == 'pending' %}aria-current="page"{% endif %}>Awaiting review</a>
+  <a class="button secondary" href="?status=pending" {% if status == 'pending' %}aria-current="page"{% endif %}>Awaiting review</a>
   <a class="button secondary" href="?status=reviewed" {% if status == 'reviewed' %}aria-current="page"{% endif %}>Reviewed</a>
   <a class="button secondary" href="?status=deleted" {% if status == 'deleted' %}aria-current="page"{% endif %}>Deleted imports</a>
 </nav>
 <div class="cash-flow-panels">
-{% if status == 'pending' and refresh %}
+{% if show_refresh and refresh %}
   {% if not refresh.completed_at %}
   <p class="notice" data-bank-refresh-pending role="status">Refreshing bank connections. Reviews appear here as each account finishes.</p>
   {% else %}
   <section class="panel data-card">
     <h2>Latest bank refresh</h2>
-    <p>{{ refresh.completed_at|date:'M j, Y, g:i a' }} · {{ refresh.result.checked }} account{{ refresh.result.checked|pluralize }} checked · {{ refresh.result.queued }} review{{ refresh.result.queued|pluralize }} ready</p>
+    <p>{{ refresh.completed_at|date:'M j, Y, g:i a' }} · {{ refresh.result.checked }} account{{ refresh.result.checked|pluralize }} checked{% if refresh.result.balances_updated != None %} · {{ refresh.result.balances_updated }} balance{{ refresh.result.balances_updated|pluralize }} updated{% endif %} · {{ refresh.result.queued }} review{{ refresh.result.queued|pluralize }} ready</p>
     {% if refresh.result.issues %}
     <ul>{% for issue in refresh.result.issues %}<li><strong>{{ issue.bank }}{% if issue.account %} · {{ issue.account }}{% endif %}</strong> · {{ issue.message }}</li>{% endfor %}</ul>
     <a href="{% url 'bank_connection' %}">Manage bank connections</a>

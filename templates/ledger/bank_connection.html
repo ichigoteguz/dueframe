@@ -1,7 +1,7 @@
 {% extends 'ledger/base.html' %}
 {% block title %}Bank connections · Dueframe{% endblock %}
 {% block content %}
-<header class="page-head"><div><a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a><h1>Bank connections</h1><p>Connect banks through Plaid and preview posted transactions for review.</p></div>{% if connections %}{% include 'ledger/bank_refresh_button.html' %}{% endif %}</header>
+<header class="page-head"><div><a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a><h1>Bank connections</h1><p>Connect banks through Plaid to refresh account balances and review posted transactions.</p></div>{% if connections %}{% include 'ledger/bank_refresh_button.html' %}{% endif %}</header>
 {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
 {% if sandbox %}<p class="notice">Sandbox uses fictional accounts.</p>{% endif %}
 {% if not enabled %}

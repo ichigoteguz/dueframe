@@ -6,7 +6,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from .forecast import cash_forecast
-from .models import (AgentChange, AgentGrant, BalanceSnapshot, CardStatement, MonthlyBudget, SpendingCategory,
+from .models import (Account, AgentChange, AgentGrant, BalanceSnapshot, CardStatement, MonthlyBudget, SpendingCategory,
                      StatementImport, TransactionEntry)
 from .planning import monthly_history
 from .services import generate_through, month_of, obligation_positions, planning_obligations, shift_month
@@ -26,7 +26,11 @@ class AgentPermissionError(Exception):
 
 
 def visible_accounts(grant):
-    return grant.accounts.available()
+    if grant.future_account_cutoff_id is None:
+        return grant.accounts.available()
+    return Account.objects.available().filter(
+        Q(pk__in=grant.accounts.values('pk')) | Q(pk__gt=grant.future_account_cutoff_id),
+    )
 
 
 def allowed_account(grant, pk):
@@ -104,7 +108,7 @@ def records(grant, args):
     if dataset == 'transactions':
         queryset = TransactionEntry.objects.filter(account=account, posted_on__range=period).select_related(
             'payment', 'receipt', 'custom_type__parent',
-        )
+        ).prefetch_related('linked_payments__payment')
         return page(queryset, args, lambda entry: {**transaction_record(entry), 'currency': 'USD',
                                                    'source_current': entry.reconciliation_current})
     if dataset == 'balances':
@@ -136,7 +140,8 @@ def analyze(grant, args):
         if month.day != 1:
             raise ValidationError('Use the first day of the month.')
         entries = TransactionEntry.objects.filter(account=account, posted_on__gte=month,
-                                                 posted_on__lt=shift_month(month, 1)).select_related('payment', 'receipt')
+                                                 posted_on__lt=shift_month(month, 1)).select_related(
+            'payment', 'receipt').prefetch_related('linked_payments__payment')
         history, categories = monthly_history(entries, month, month)
         limits = MonthlyBudget.objects.filter(month=month).values_list('category_id', 'limit_cents')
         return {'account_id': account.pk, 'month_on': month, 'currency': 'USD', 'totals_cents': history[month],

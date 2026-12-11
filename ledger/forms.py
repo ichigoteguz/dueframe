@@ -9,7 +9,7 @@ from django.utils import timezone
 from .models import (BALANCE_ACCOUNT_KINDS, CASH_ACCOUNT_KINDS, Account, AccountKind, Allocation, CardStatement,
                      CustomAccountKind, Definition, EVENT_FIELDS, Frequency, IncomeReceipt, IncomeSchedule, Obligation,
                      Payment, PaymentState, Promotion, PromotionKind, Rule, SavingsTransferRule)
-from .services import dollars, month_of, valid_month
+from .services import dollars, month_of, valid_month, with_payoff_date
 
 
 class MonthField(forms.Field):
@@ -375,7 +375,10 @@ class PaymentForm(MoneyFormMixin, forms.ModelForm):
 
 
 class AllocationForm(forms.Form):
-    obligation = forms.ModelChoiceField(Obligation.objects.filter(retired=False, not_applicable=False), required=False)
+    obligation = forms.ModelChoiceField(
+        with_payoff_date(Obligation.objects.filter(retired=False, not_applicable=False)).filter(early_payoff_on__isnull=True),
+        required=False,
+    )
     amount = currency('Allocate', minimum='0.01')
 
     def clean(self):

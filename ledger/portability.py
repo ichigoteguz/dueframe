@@ -20,20 +20,20 @@ from django.http import HttpResponse
 from django.utils import timezone
 
 from .models import (Account, Allocation, ArchivedTransactionKind, BalanceSnapshot, BankAccountMapping, CardStatement, ClassificationRule, CustomAccountKind,
-                     DebtPlan, Definition, DepositSavingsTransfer, IncomeReceipt, IncomeSchedule, ImportBatch,
+                     DebtPlan, Definition, DepositSavingsTransfer, EarlyPayoff, IncomeReceipt, IncomeSchedule, ImportBatch,
                      ImportBinding, ImportEntry, Institution, MonthlyBudget, Obligation, Payment, PayoffQuote,
-                     Promotion, Rule, SavingsTransferRule, SpendingCategory, StatementImport, StatementImportRow,
-                     TransactionEntry, TransactionType)
+                     Promotion, ResolvedImportPattern, Rule, SavingsTransferRule, SpendingCategory, StatementImport, StatementImportRow,
+                     TransactionEntry, TransactionPaymentLink, TransactionType)
 from .services import active_obligations, dollars, obligation_positions
 from .statement_imports import pdf_path
 from .workbook import MAX_UPLOAD, workbook_path
 
 DATA_MODELS = (Institution, CustomAccountKind, Account, BankAccountMapping, IncomeSchedule, IncomeReceipt, SavingsTransferRule,
-               DepositSavingsTransfer, Definition, Rule, Promotion, Obligation, CardStatement, Payment, Allocation,
+               DepositSavingsTransfer, Definition, Rule, Promotion, Obligation, CardStatement, Payment, Allocation, EarlyPayoff,
                ImportBatch, ImportBinding, ImportEntry, SpendingCategory, TransactionType, ArchivedTransactionKind,
-               ClassificationRule, TransactionEntry,
+               ClassificationRule, ResolvedImportPattern, TransactionEntry, TransactionPaymentLink,
                MonthlyBudget, BalanceSnapshot, DebtPlan, PayoffQuote, StatementImport, StatementImportRow)
-JSON_VERSION = 10
+JSON_VERSION = 12
 BACKUP_VERSION = 2
 
 
@@ -118,10 +118,11 @@ def csv_export(kind):
                              dollars(statement.interest_saving_cents), statement.obligation_id])
     elif kind == 'transactions':
         writer.writerow(['Posted', 'Account', 'Other account', 'Description', 'Type', 'Category', 'Amount USD', 'Record'])
-        for entry in TransactionEntry.objects.select_related('account', 'counterparty', 'category', 'payment', 'receipt',
-                                                             'custom_type__parent'):
+        entries = TransactionEntry.objects.select_related('account', 'counterparty', 'category', 'payment', 'receipt',
+                                                           'custom_type__parent').prefetch_related('linked_payments__payment')
+        for entry in entries:
             status = 'Manual'
-            if entry.payment_id or entry.receipt_id:
+            if entry.payment_id or entry.receipt_id or entry.obligation_links:
                 status = 'Reconciled' if entry.reconciliation_current else 'Source changed'
             writer.writerow([entry.posted_on, safe_csv(str(entry.account)),
                              safe_csv(str(entry.counterparty)) if entry.counterparty else '', safe_csv(entry.description),

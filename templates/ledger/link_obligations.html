@@ -1,0 +1,58 @@
+{% extends 'ledger/base.html' %}{% load ledger_display l10n %}
+{% block title %}{% if entry.obligation_links %}Linked obligations{% else %}Link obligations{% endif %} · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head"><div><a class="back" href="{{ back_href }}">‹ Back</a><h1>{% if entry.obligation_links %}Linked obligations{% else %}Link obligations{% endif %}</h1><p>{{ entry.description }} · {{ entry.posted_on|date:'M j, Y' }} · {{ entry.type_label }}</p></div><strong>{{ entry.amount_cents|money }}</strong></header>
+{% if entry.obligation_links %}
+<section class="panel">
+  <div class="panel-head"><h2>{{ entry.account }} → {{ entry.counterparty }}</h2>{% if not entry.reconciliation_current %}<span class="status amber">Source changed</span>{% endif %}</div>
+  {% for link in entry.obligation_links %}
+  <article class="payment-item">
+    <div class="card-title"><h3>Payment #{{ link.payment_id }}</h3><strong>{{ link.amount_cents|money }}</strong></div>
+    <p>{{ link.posted_on|date:'M j, Y' }} · {{ link.payment.get_state_display }}</p>
+    <ul class="allocation-list">{% for allocation in link.payment.allocations.all %}<li><a href="{% url 'obligation_edit' allocation.obligation_id %}?next={{ request.get_full_path|urlencode:'' }}">{{ allocation.obligation }}</a> <span>{{ allocation.amount_cents|money }}</span></li>{% endfor %}</ul>
+  </article>
+  {% endfor %}
+  {% if not entry.reconciliation_current %}<form method="post" action="{% url 'transaction_unlink' entry.pk %}?next={{ back_href|urlencode:'' }}">{% csrf_token %}<button class="button secondary" type="submit">Keep as manual</button></form>{% endif %}
+</section>
+{% else %}
+  {% if not entry.counterparty_id %}
+  <form method="get" class="panel filters">
+    {% if request.GET.next %}<input type="hidden" name="next" value="{{ back_href }}">{% endif %}
+    {{ destination_form.destination.as_field_group }}
+    <button class="button secondary" type="submit">Show matches</button>
+  </form>
+  {% elif not destination %}<p class="notice">The saved destination and transaction type must match. <a href="{% url 'transaction_edit' entry.pk %}?next={{ request.get_full_path|urlencode:'' }}">Edit the transaction</a>.</p>{% endif %}
+  {% if destination %}
+  <section class="panel">
+    <div class="panel-head"><h2>Allocate to open obligations</h2><p>{{ destination }}</p></div>
+    <form method="post" data-obligation-split data-total-cents="{{ entry.amount_cents|unlocalize }}">
+      {% csrf_token %}<input type="hidden" name="destination" value="{{ destination.pk }}">
+      {{ allocate.non_field_errors }}
+      <div class="table-scroll"><table><thead><tr><th>Obligation</th><th>Remaining</th><th>Allocate</th></tr></thead><tbody>
+      {% for item, state, pending, field in allocate.rows %}
+        <tr><th scope="row">{{ item }}</th><td data-label="Remaining">{% if state.remaining is not None %}{{ state.remaining|money }}{% else %}Unknown{% endif %}</td><td data-label="Allocate">{% if pending %}<a href="{% url 'payments' %}">Review scheduled or processing payment</a>{% elif field %}{{ field.errors }}<label><span class="sr-only">{{ field.label }}</span>{{ field }}</label>{% else %}Review the amount in the tracker{% endif %}</td></tr>
+      {% empty %}<tr><td colspan="3">No open obligations for this destination.</td></tr>{% endfor %}
+      </tbody></table></div>
+      {% if allocate.eligible %}
+      <dl class="payment-dates" aria-live="polite"><div><dt>Allocated</dt><dd data-split-allocated>{{ 0|money }}</dd></div><div><dt>Unallocated</dt><dd data-split-remainder>{{ entry.amount_cents|money }}</dd></div></dl>
+      <button class="button primary" name="mode" value="allocate" type="submit">Record and link payment</button>
+      {% endif %}
+    </form>
+  </section>
+  <section class="panel">
+    <div class="panel-head"><h2>Link recorded payments</h2></div>
+    <p>Select at least two posted payments covering at least two obligations. Their total must equal {{ entry.amount_cents|money }}.</p>
+    <form method="post">
+      {% csrf_token %}<input type="hidden" name="destination" value="{{ destination.pk }}">
+      {{ recorded.non_field_errors }}{{ recorded.payments.errors }}
+      {% with rows=recorded.rows %}
+        {% for payment, checked in rows %}
+        <label class="check-label"><input type="checkbox" name="payments" value="{{ payment.pk }}" {% if checked %}checked{% endif %}>{{ payment.posted_on|date:'M j, Y' }} · {{ payment.amount_cents|money }} · {% for allocation in payment.allocations.all %}{{ allocation.obligation }}{% if not forloop.last %}, {% endif %}{% endfor %}</label>
+        {% empty %}<p>No unreconciled posted payments match this destination, funding account, and posting date.</p>{% endfor %}
+        {% if rows %}<button class="button primary" name="mode" value="recorded" type="submit">Link selected payments</button>{% endif %}
+      {% endwith %}
+    </form>
+  </section>
+  {% endif %}
+{% endif %}
+{% endblock %}
