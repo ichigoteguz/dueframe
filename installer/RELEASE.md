@@ -1,5 +1,9 @@
 # Windows release checklist
 
+For a **prerelease**, complete step 1, then run **build-prerelease** on the same revision of `main` with a new version such as `v0.3.1`. The workflow pulls the public image, tests HTTPS and restore with synthetic data, and builds the four files in the **dueframe-release** artifact. Verify the checksums and manifest before attaching those files to a GitHub prerelease at that exact commit. List any outstanding device tests in the notes. This operation leaves the stable channel unchanged.
+
+For a **stable release**, complete all four steps below.
+
 1. Run the **Dueframe Windows installer** workflow on `main` with **prepare-image**. The workflow publishes the image from the exact commit. On first use, an administrator makes the `dueframe` package **Public** in its GitHub package settings. The public image contains the application from the checkout. Docker volumes, `.env`, and backups are outside the image.
 2. Pull the workflow’s image tag from the working PC, read the digest, and build the private wizard on Windows. `Build.ps1` uses the .NET Framework compiler included in Windows 11. Confirm its generated hash before sharing the binary with trusted testers.
 

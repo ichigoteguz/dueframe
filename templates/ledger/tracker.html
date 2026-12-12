@@ -32,7 +32,7 @@
     <td data-label="Due">{% include 'ledger/tracker_due.html' %}</td>
     <td data-label="Payment target">{% if state.uses_interest_target %}
       <strong>{{ state.target|money }}</strong><small>Interest-avoidance{% if state.target_source == 'promotion' %} · <a href="{% url 'promotions' item.account_id %}">0% APR</a>{% endif %}</small>
-    {% elif item.legacy_complete %}{{ state.target|money }}{% else %}
+    {% elif state.closed and state.posted or item.legacy_complete or item.early_payoff_on %}{{ state.target|money }}{% else %}
       <form class="inline-amount" action="{% url 'obligation_amount' item.pk %}?next={{ request.get_full_path|urlencode:'' }}" method="post">{% csrf_token %}
         <label class="sr-only" for="amount-{{ item.pk }}">Confirmed amount for {{ item.label }}</label>
         <input id="amount-{{ item.pk }}" name="amount" type="number" inputmode="decimal" step=".01" min="0" value="{{ item.confirmed_cents|amount_input }}" placeholder="{% if item.expected_cents is not None %}{{ item.expected_cents|amount_input }}{% else %}Unknown{% endif %}">

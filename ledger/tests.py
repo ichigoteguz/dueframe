@@ -936,6 +936,20 @@ class LedgerTests(TestCase):
         self.assertNotContains(self.client.get(reverse('calendar'), {'filter': '1'}), 'Synthetic bill')
         self.assertEqual(Client(enforce_csrf_checks=True).post(reverse('login'), {}).status_code, 403)
 
+    def test_tracker_shows_paid_targets_as_text_and_keeps_editing_unpaid_targets(self):
+        self.client.force_login(get_user_model().objects.create_user('tracker-target-owner'))
+        paid = self.obligation(12825, due_on=self.today)
+        partial = self.obligation(9000, due_on=self.today)
+        no_payment_due = self.obligation(0, due_on=self.today)
+        record_payment(self.payment(12825, PaymentState.POSTED), [(paid, 12825)])
+        record_payment(self.payment(2000, PaymentState.POSTED), [(partial, 2000)])
+
+        page = self.client.get(reverse('tracker'))
+        self.assertContains(page, '<td data-label="Payment target">$128.25</td>', html=True)
+        self.assertNotContains(page, f'id="amount-{paid.pk}"')
+        self.assertContains(page, f'id="amount-{partial.pk}"')
+        self.assertContains(page, f'id="amount-{no_payment_due.pk}"')
+
     def test_tracker_filters_totals_by_destination_and_keeps_account_across_months(self):
         self.client.force_login(get_user_model().objects.create_user('owner'))
         today = date(2027, 2, 15)

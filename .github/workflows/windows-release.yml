@@ -5,12 +5,12 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Prepare the image for private testing, or publish after the private tests pass
+        description: Prepare an image, build prerelease packages, or publish a tested stable release
         type: choice
         required: true
-        options: [prepare-image, publish-release]
+        options: [prepare-image, build-prerelease, publish-release]
       version:
-        description: Release tag for publish-release (for example, v0.1.0)
+        description: Version for build-prerelease or publish-release (for example, v0.1.0)
         type: string
 
 permissions:
@@ -72,7 +72,7 @@ jobs:
           printf 'Set the package to Public on first use, then follow the private test instructions in `installer/RELEASE.md`.\n' >> "$GITHUB_STEP_SUMMARY"
 
   verify-image:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.operation == 'publish-release'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.operation == 'build-prerelease' || inputs.operation == 'publish-release')
     needs: windows-check
     runs-on: ubuntu-latest
     outputs:
@@ -126,6 +126,20 @@ jobs:
           Compress-Archive -Path manual/* -DestinationPath release/Dueframe-Docker.zip
           $hash = (Get-FileHash release/Dueframe-Docker.zip -Algorithm SHA256).Hash.ToLowerInvariant()
           Add-Content release/SHA256SUMS.txt "$hash  Dueframe-Docker.zip" -Encoding ascii
+      - name: Include the tested image in the prerelease manifest
+        if: inputs.operation == 'build-prerelease'
+        shell: pwsh
+        env:
+          RELEASE_IMAGE: ${{ needs.verify-image.outputs.image }}
+          RELEASE_TAG: ${{ inputs.version }}
+        run: |
+          [ordered]@{
+            schema = 1
+            version = $env:RELEASE_TAG
+            revision = $env:GITHUB_SHA
+            image = $env:RELEASE_IMAGE
+            minimum_updater = 1
+          } | ConvertTo-Json | Set-Content release/dueframe-update.json -Encoding utf8
       - uses: actions/upload-artifact@v4
         with:
           name: dueframe-release
@@ -133,6 +147,7 @@ jobs:
           retention-days: 2
 
   publish:
+    if: inputs.operation == 'publish-release'
     needs: [package, verify-image]
     runs-on: ubuntu-latest
     permissions:

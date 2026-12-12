@@ -1,6 +1,6 @@
 # Dueframe
 
-Dueframe is a private, self-hosted app for tracking bills, payment dates, and payment history. It runs on a Windows PC with Docker Compose and opens from Windows or Android on the same home network.
+Dueframe is a private, self-hosted app for tracking bills, payment dates, and payment history. It runs in Docker Compose and opens in a browser from your home network or a configured home VPN.
 
 Developed with OpenAI Codex
 
@@ -8,7 +8,7 @@ Track recurring bills, record payments, preview cash flow across paydays, and re
 
 ## Start on Windows
 
-[Download Dueframe Setup for Windows 11](https://github.com/ichigoteguz/dueframe/releases/latest) when a Windows release is available. The wizard prepares Docker, sets up local HTTPS, and lets you start with an empty ledger or restore a backup. Phone access is optional. [Follow the illustrated installation guide](docs/install-windows.md) for the wizard, help with Windows prompts, Android setup, and the manual Docker fallback.
+[Download the stable Windows 11 installer](https://github.com/ichigoteguz/dueframe/releases/latest) or [browse prereleases](https://github.com/ichigoteguz/dueframe/releases) to try newer features. The wizard prepares Docker, sets up local HTTPS, and lets you start with an empty ledger or restore a backup. Phone access is optional. [Follow the illustrated installation guide](docs/install-windows.md) for the wizard, help with Windows prompts, Android setup, and the manual Docker fallback.
 
 ### Set up from a source checkout
 
@@ -36,6 +36,12 @@ A new installation starts with an empty ledger. Create an owner login, then add 
 5. Import that certificate into the Windows current user’s **Trusted Root Certification Authorities** store. Transfer the same certificate to Android and install it as a trusted CA certificate. Keep the CA private key in the Caddy volume. Open `https://<your-private-ip>` on each device. Sign in after the browser shows a trusted connection. On Android, use Chrome’s **Install app** or **Add to Home screen** action.
 
 If Windows Firewall needs a rule, allow inbound TCP 443 from the local subnet on the Private profile. Keep router port forwarding disabled. Dueframe is reachable while Windows, Docker Desktop, and the Compose services are running. The containers restart when Docker starts. Preserve the Compose volumes during upgrades so account data and certificate trust carry over.
+
+### Use Android Brave over your home VPN
+
+1. On home Wi-Fi, open your installation’s full HTTPS address in Brave, including its port if specified. If the installation uses its own CA, verify the public root certificate and follow the [Android certificate setup](docs/install-windows.md#connect-an-android-phone). Sign in once Brave shows a trusted connection.
+2. Turn off Wi-Fi and connect your home OpenVPN profile. Open the same HTTPS address in Brave. If Brave offers **Add to Home screen** or **Install app**, you can use that shortcut while connected to home Wi-Fi or your VPN.
+3. If the address fails to resolve or times out, check that OpenVPN can reach your home DNS and Dueframe server. An **Access denied** response can mean the proxy does not allow your VPN client subnet. Have the server administrator verify the configured subnet and add it to the private allowlist. Keep Dueframe’s HTTPS port private.
 
 ## Try the optional demo
 
@@ -78,6 +84,8 @@ In **Monthly tracker** and **Calendar**, choose a **Destination account** and se
 Calendar shows the remaining amount on Due, Preferred payment, and Autopay events. Daily and Monday–Sunday weekly subtotals show each event type separately and count unknown amounts. Weekly subtotals include any adjacent-month dates shown in that week. Both sets of subtotals follow the current account and event filters.
 
 The Monthly tracker grand total counts each outstanding obligation in the filtered list once. Weekly subtotals use Monday through Sunday and group the obligations by their Due, Preferred payment, and Autopay dates. Use the eye icon on either page to choose which totals to show. Dueframe saves each page's choices in that browser.
+
+In **Monthly tracker**, the payment target appears as text once posted payments cover the bill or you record an early payoff. You can still edit ordinary targets inline for unpaid and partially paid bills, including a confirmed zero with no posted payment.
 
 **Accounts** starts with active accounts. Use the status filters to find inactive and deleted accounts. Deleting an account pauses its recurring schedule and keeps past obligations and payments available. Use **Deleted → Restore** to recover it as inactive.
 
@@ -239,7 +247,7 @@ Set `DUEFRAME_AGENT_HOST`, `DUEFRAME_AGENT_OAUTH_ISSUER`, `DUEFRAME_AGENT_OAUTH_
 
 Roadmap work must preserve the behaviors below. If a change would alter a behavior the owner requested, explain the change and get approval before implementing it.
 
-- Keep the live Docker Desktop installation separate from synthetic demo data. Preserve dark mode and the workbook review and setup guide.
+- Keep the live Docker installation separate from synthetic demo data. Preserve dark mode and the workbook review and setup guide.
 - Show account fields by kind. Keep custom kinds, Utility provider and Buy now, pay later classifications, account status filters, and recoverable account deletion.
 - Support monthly, weekly, and every-two-weeks schedules. Keep paired day and month-offset fields together on the recurring obligation form.
 - Count promotional due dates from the optional start date through expiration, including a due date on expiration day. Preserve the live card balance option, the link to recurring obligations, and the balance outside promotions on the next linked due date.

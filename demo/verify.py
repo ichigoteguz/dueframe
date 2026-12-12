@@ -73,7 +73,7 @@ def verify(root):
         'budgets/index.html': ['Groceries', '$81.12', '$198.88', 'Jan 2026'],
         'budgets/month-2026-05/index.html': ['Groceries', '$67.95', '$212.05'],
         'data/index.html': ['Imports are disabled', 'Capital One is the only institution tested', 'mocked Plaid'],
-        'about/index.html': ['Developed with OpenAI Codex', 'View Windows downloads'],
+        'about/index.html': ['Developed with OpenAI Codex', 'View Windows downloads', '#use-android-brave-over-your-home-vpn'],
     }
     for file, expected in samples.items():
         for value in expected:
