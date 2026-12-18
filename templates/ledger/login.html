@@ -1,14 +1,20 @@
-{% extends 'ledger/base.html' %}{% load static %}
+{% extends 'ledger/base.html' %}{% load static guidance %}
 {% block title %}Sign in · Dueframe{% endblock %}
 {% block content %}
-<section class="login panel">
-  <a class="brand" href="{% url 'login' %}"><img src="{% static 'ledger/icon-192.png' %}" alt="" width="42" height="42">Dueframe</a>
-  <h1>Sign in</h1>
-  <form method="post" class="form-stack">
-    {% csrf_token %}{{ form.as_div }}
-    {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
-    <button class="button primary" type="submit">Sign in</button>
-  </form>
-  {% include 'ledger/theme_choice.html' %}
+<section class="login panel sign-in">
+  <div class="clara-welcome" aria-hidden="true">
+    <img loading="lazy" src="{% static 'ledger/clara/welcome.webp' %}" alt="">
+  </div>
+  <div class="login-fields">
+    <a class="brand" href="{% url 'login' %}"><img src="{% static 'ledger/icon-192.png' %}" alt="" width="42" height="42">Dueframe</a>
+    <h1>Sign in {% help_tip 'login' %}</h1>
+    <p class="clara-greeting">“Welcome back. I’ve marked your place. <span>Shall we plan the month together?”</span> <span class="clara-signature">— Clara</span></p>
+    <form method="post" class="form-stack">
+      {% csrf_token %}{{ form.as_div }}
+      {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+      <button class="button primary" type="submit">Sign in</button>
+    </form>
+    {% include 'ledger/theme_choice.html' %}
+  </div>
 </section>
 {% endblock %}

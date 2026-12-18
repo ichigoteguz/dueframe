@@ -1,7 +1,7 @@
-{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% extends 'ledger/base.html' %}{% load ledger_display guidance %}
 {% block title %}Archived workbook · Dueframe{% endblock %}
 {% block content %}
-<header class="page-head"><div><a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a><h1>Archived workbook</h1>{% if sheet %}<p>{{ sheet }} · {{ candidates|length }} obligation columns</p>{% endif %}</div><div class="actions">{% if has_workbook %}<a class="button secondary" href="{% url 'workbook_original_delete' batch.digest %}">Delete original workbook</a>{% endif %}<a class="button primary" href="{% url 'setup_guide' %}">Review imported data</a></div></header>
+<header class="page-head"><div><a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a><h1>Archived workbook {% help_tip 'archive_cells' %}</h1>{% if sheet %}<p>{{ sheet }} · {{ candidates|length }} obligation columns</p>{% endif %}</div><div class="actions">{% if has_workbook %}<a class="button secondary" href="{% url 'workbook_original_delete' batch.digest %}">Delete original workbook</a>{% endif %}<a class="button primary" href="{% url 'setup_guide' %}">Review imported data</a></div></header>
 {% if sheet %}
 <div class="review-counts" aria-label="Workbook entry counts"><span><strong>{{ counts.paid }}</strong> Paid markers</span><span><strong>{{ counts.amount }}</strong> Recorded amounts</span><span><strong>{{ counts.blank }}</strong> Blanks</span><span><strong>{{ counts.unknown }}</strong> Other values</span></div>
 <div>

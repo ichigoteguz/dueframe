@@ -79,6 +79,11 @@ class AccountForm(MoneyFormMixin, forms.ModelForm):
                   'standard_apr', 'default_funding')
         widgets = {'balance_as_of': day_input()}
         labels = {'standard_apr': 'Standard APR (%)', 'default_funding': 'Default funding account'}
+        help_texts = {
+            'nickname': 'Optional. This shorter name appears in lists.',
+            'balance_as_of': 'Enter the balance and its date together, or leave both blank.',
+            'default_funding': 'Which account do you usually pay this bill from?',
+        }
 
     new_institution = forms.CharField(label='Or add an institution', max_length=120, required=False)
     field_order = ('name', 'nickname', 'institution', 'new_institution', 'kind', 'new_kind_name', 'new_kind_base',
@@ -234,6 +239,11 @@ class RuleForm(MoneyFormMixin, forms.ModelForm):
         labels = {'account': 'Destination account', 'funding': 'Funding account', 'route': 'Payment route',
                   'first_due_on': 'First due date'}
         widgets = {'first_due_on': day_input()}
+        help_texts = {
+            'account': 'The company, card or lender you pay.',
+            'funding': 'The account or card the payment comes from.',
+            'end_month': 'Includes this month. Leave blank for an ongoing bill.',
+        }
 
     field_order = ('name', 'account', 'route', 'funding', 'frequency', 'first_due_on', 'expected', 'effective_month',
                    'end_month', 'active')
@@ -326,6 +336,10 @@ class ObligationForm(MoneyFormMixin, forms.ModelForm):
                   'due_on': 'Contractual due date', 'preferred_on': 'Preferred payment date',
                   'closes_on': 'Statement closing date', 'generates_on': 'Statement generation date',
                   'autopay_on': 'Autopay date', 'route': 'Payment route'}
+        help_texts = {
+            'preferred_on': 'When you plan to pay. The contractual date is still the deadline.',
+            'autopay_on': 'When the biller will withdraw funds, if you’ve arranged autopay.',
+        }
 
     def __init__(self, *args, promotional_target=None, **kwargs):
         super().__init__(*args, **kwargs)
@@ -365,6 +379,7 @@ class PaymentForm(MoneyFormMixin, forms.ModelForm):
         fields = ('destination', 'funding', 'amount', 'state', 'scheduled_on', 'initiated_on', 'posted_on', 'notes')
         widgets = {'scheduled_on': day_input(), 'initiated_on': day_input(), 'posted_on': day_input(),
                    'notes': forms.Textarea(attrs={'rows': 3})}
+        help_texts = {'state': 'Use Scheduled on for a planned payment, Initiated on for Processing and Posted on once it clears.'}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)

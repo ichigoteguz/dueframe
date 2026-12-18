@@ -1,6 +1,6 @@
-{% load ledger_display %}
+{% load guidance ledger_display %}
 <article class="metric feature">
-  <p>Cash to pay</p>
+  <p>Cash to pay{% if not sample_date %} {% help_tip 'plan_cash' %}{% endif %}</p>
   {% if savings_needed %}
     <strong>{{ checking_to_pay|money }}</strong>
     <span>From checking</span>

@@ -1,12 +1,14 @@
-{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% extends 'ledger/base.html' %}{% load guidance ledger_display %}
 {% block title %}Overview · Dueframe{% endblock %}
 {% block content %}
 <header class="page-head">
-  <div><p class="kicker">{{ today|date:'l, F j, Y' }}</p><h1>Overview</h1></div>
+  <div><p class="kicker">{{ today|date:'l, F j, Y' }}</p><h1>Overview {% help_tip 'plan_overview' %}</h1></div>
   <a class="button primary" href="{% url 'tracker' %}">Open monthly tracker <span aria-hidden="true">↗</span></a>
 </header>
+<div class="clara-workspace">
+<div class="clara-records">
 {% if not has_accounts %}
-<section class="start-banner"><div><h2>Set up your obligations</h2><p>Add an account to start tracking bills and payments.</p></div><a class="button primary" href="{% url 'account_new' %}">Add account</a></section>
+<section class="start-banner"><div><h2>Set up your obligations</h2><p>Add an account to start tracking bills and payments. <a href="{% url 'setup_step' 'guide' %}">Follow the setup guide</a></p></div><a class="button primary" href="{% url 'account_new' %}">Add account</a></section>
 {% elif has_setup_review %}
 <section class="start-banner"><div><h2>Review your imported information</h2><p>Check your accounts, schedules, and tracker entries in the setup guide.</p></div><a class="button primary" href="{% url 'setup_guide' %}">Continue setup</a></section>
 {% endif %}
@@ -22,7 +24,7 @@
   </section>
   <section class="panel">
     <div class="panel-head">
-      <div><h2>Expected income deposits</h2><p>Next 30 days · Excludes upcoming obligations</p></div>
+      <div><h2>Expected income deposits {% help_tip 'plan_deposits' %}</h2><p>Next 30 days · Excludes upcoming obligations</p></div>
       <a href="{% url 'forecast' %}?days=30">View forecast <span aria-hidden="true">↗</span></a>
     </div>
     <ul class="event-list">
@@ -37,15 +39,18 @@
           <small>{% if checking_balance is None %}Checking forecast unavailable{% else %}Projected checking balance {{ checking_balance|money }}{% endif %}</small>
         </div>
       </li>
-      {% empty %}<li class="empty">No expected deposits in the next 30 days.</li>{% endfor %}
+      {% empty %}<li class="empty">No expected deposits in the next 30 days. <a href="{% url 'income' %}">Review income sources</a></li>{% endfor %}
     </ul>
   </section>
-  <section class="panel"><div class="panel-head"><div><h2>Statement closings</h2><p>Next 14 days</p></div></div>
+  <section class="panel"><div class="panel-head"><div><h2>Statement closings {% help_tip 'plan_close' %}</h2><p>Next 14 days</p></div></div>
     <ul class="event-list">{% for item in closing %}<li><div class="date-chip blue"><span>{{ item.closes_on|date:'M' }}</span><strong>{{ item.closes_on|date:'j' }}</strong></div><div class="event-name"><a href="{% url 'obligation_edit' item.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ item.label }}</a><small>{{ item.account }}</small></div></li>{% empty %}<li class="empty">No statement closings in this range.</li>{% endfor %}</ul>
   </section>
   <section class="panel"><div class="panel-head"><h2>Overdue</h2></div><ul class="event-list">{% for item, state in overdue %}<li><div class="event-name"><a href="{% url 'obligation_edit' item.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ item.label }}</a><small>Due {{ item.due_on|date:'M j, Y' }}{% if state.uses_interest_target %} · Interest-avoidance{% endif %}</small></div>{% if state.remaining is not None %}<span class="event-value">{{ state.remaining|money }}</span>{% endif %}<span class="status red">{{ state.label }}</span></li>{% empty %}<li class="empty">No overdue obligations.</li>{% endfor %}</ul></section>
   <section class="panel"><div class="panel-head"><h2>Scheduled and processing</h2><a href="{% url 'payments' %}">History <span aria-hidden="true">↗</span></a></div><ul class="event-list">{% for payment in pending %}<li><div class="event-name"><a href="{% url 'payments' %}?state={{ payment.state }}">{{ payment.destination }}</a><small>{{ payment.get_state_display }}</small></div><span>{{ payment.amount_cents|money }}</span></li>{% empty %}<li class="empty">No scheduled or processing payments.</li>{% endfor %}</ul></section>
-  <section class="panel"><div class="panel-head"><h2>Needs review this month</h2></div><ul class="event-list">{% for item, state in needs_amount %}<li><div class="event-name"><a href="{% url 'obligation_edit' item.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ item.label }}</a><small>{% if item.source_unverified %}Imported amount{% elif state.target is None %}Amount unknown{% else %}Due date unknown{% endif %}</small></div></li>{% empty %}<li class="empty">No open entries need review this month.</li>{% endfor %}</ul></section>
+  <section class="panel"><div class="panel-head"><h2>Needs review this month</h2>{% if needs_amount %}<a href="{% url 'tracker' %}?status=open">All open bills</a>{% endif %}</div><ul class="event-list">{% for item, state in needs_amount %}<li><div class="event-name"><a href="{% url 'obligation_edit' item.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ item.label }}</a><small>{% if item.source_unverified %}Imported amount{% elif state.target is None %}Amount unknown{% else %}Due date unknown{% endif %}</small></div></li>{% empty %}<li class="empty">No open entries need review this month.</li>{% endfor %}</ul></section>
 </div>
 {% include 'ledger/totals.html' %}
+</div>
+{% include 'ledger/clara_scene.html' with scene='overview' only %}
+</div>
 {% endblock %}

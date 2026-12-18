@@ -32,6 +32,29 @@ from .workbook import commit_workbook, load_workbook_snapshot, parse_workbook, s
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)
+class AppearanceTests(TestCase):
+    def test_same_choices_on_sign_in_and_in_sidebar(self):
+        login = self.client.get(reverse('login'))
+        self.client.force_login(get_user_model().objects.create_user('theme-review'))
+        transactions = self.client.get(reverse('transactions'))
+        choices = (('system', 'System'), ('light', 'Light'), ('dark', 'Dark'), ('clara', 'Clara’s Ledger'))
+        for page in (login, transactions):
+            self.assertContains(page, 'data-theme-choice', count=1)
+            for value, label in choices:
+                self.assertContains(page, f'<option value="{value}">{label}</option>', count=1, html=True)
+
+    def test_offline_page_and_cache_use_current_theme_assets(self):
+        login = self.client.get(reverse('login')).content.decode()
+        offline = self.client.get('/offline/')
+        worker = self.client.get('/sw.js')
+        for asset in ('theme.js', 'app.css'):
+            url = re.search(rf'"(/static/ledger/{re.escape(asset)}\?v=\d+)"', login)
+            self.assertIsNotNone(url, asset)
+            self.assertContains(offline, url.group())
+            self.assertContains(worker, f"'{url.group(1)}'")
+
+
+@override_settings(SECURE_SSL_REDIRECT=False)
 class ForecastTests(TestCase):
     today = date(2026, 11, 28)
 

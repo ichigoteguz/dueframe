@@ -14,6 +14,12 @@ ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT / 'demo'
 SAMPLE_DATE = date(2026, 6, 15)
 
+# The demo has no sign-in page, so its asset list excludes the welcome portrait.
+CLARA_SCENES = {
+    '': 'overview.webp', 'tracker': 'tracker.webp',
+    'transactions': 'investigation.webp', 'budgets': 'budgets.webp',
+}
+
 # The default choice goes first and uses the section's top-level URL.
 WINDOW = ('days', 'Forecast window', [('60', '60 days'), ('30', '30 days'), ('90', '90 days')])
 MONTH = ('month', 'Sample month', [('2026-06', 'June 2026'), ('2026-05', 'May 2026')])
@@ -130,6 +136,7 @@ def render_pages(output):
                 home=paths[''], tracker=paths['tracker'], calendar=paths['calendar'],
                 payments=paths['payments'], forecast=paths['forecast'],
                 assets=relative_url(PurePosixPath('assets'), current),
+                clara_scene=CLARA_SCENES.get(section),
             )
             destination = output / current
             destination.parent.mkdir(parents=True, exist_ok=True)
@@ -185,9 +192,12 @@ def build(output):
                 connections.close_all()
 
     assets = output / 'assets'
-    assets.mkdir()
+    static = ROOT / 'ledger' / 'static' / 'ledger'
+    (assets / 'clara').mkdir(parents=True)
     for filename in ('app.css', 'theme.js', 'icon-192.png'):
-        shutil.copyfile(ROOT / 'ledger' / 'static' / 'ledger' / filename, assets / filename)
+        shutil.copyfile(static / filename, assets / filename)
+    for filename in ('ledger.svg', *CLARA_SCENES.values()):
+        shutil.copyfile(static / 'clara' / filename, assets / 'clara' / filename)
     shutil.copyfile(SOURCE / 'menu.js', assets / 'menu.js')
 
 

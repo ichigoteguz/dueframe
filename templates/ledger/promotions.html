@@ -1,8 +1,8 @@
-{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% extends 'ledger/base.html' %}{% load guidance ledger_display %}
 {% block title %}0% APR payoff · Dueframe{% endblock %}
 {% block content %}
 <header class="page-head">
-  <div><a class="back" href="{% url 'accounts' %}">‹ Accounts</a><h1>0% APR payoff</h1><p>{{ account }}</p></div>
+  <div><a class="back" href="{% url 'accounts' %}">‹ Accounts</a><h1>0% APR payoff {% help_tip 'plan_promotions' %}</h1><p>{{ account }}</p></div>
   <div class="actions"><a class="button secondary" href="{% url 'statements' account.pk %}">Statements</a><a class="button primary" href="{% url 'promotion_new' account.pk %}">Add promotion</a></div>
 </header>
 {% if next_payment %}
@@ -48,7 +48,7 @@
         <span class="status amber">Expires today</span>
         <p>Check the issuer’s payoff deadline for today.</p>
       {% elif plan.status == 'needs_schedule' %}
-        {% if promotion.definition_id %}<p>Set a due day on the linked recurring obligation to calculate a target.</p>{% else %}<p>To calculate a target, set one recurring monthly card schedule or enter the monthly due day on this promotion.</p>{% endif %}
+        {% if promotion.definition_id %}<p>Set a due day on the <a href="{% url 'definition_edit' promotion.definition_id %}">linked recurring obligation</a> to calculate a target.</p>{% else %}<p>To calculate a target, set <a href="{% url 'definitions' %}">one recurring monthly card schedule</a> or enter the monthly due day on this promotion.</p>{% endif %}
       {% elif plan.status == 'needs_balance' %}
         <p><a href="{% url 'account_edit' account.pk %}">Enter the card balance</a> to calculate a target.</p>
       {% else %}

@@ -1,0 +1,4 @@
+{% load static %}
+<div class="clara-scene{% if scene == 'investigation' %} clara-investigation{% endif %}" aria-hidden="true">
+  <img loading="lazy" src="{% static 'ledger/clara/' %}{{ scene }}.webp" alt="">
+</div>

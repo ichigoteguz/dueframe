@@ -1,7 +1,8 @@
 {% extends 'ledger/base.html' %}
+{% load guidance %}
 {% block title %}Agent access · Dueframe{% endblock %}
 {% block content %}
-<header class="page-head"><div><a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a><h1>Agent access</h1><p>Give each agent its own account, data, and write permissions.</p></div><a class="button primary" href="{% url 'agent_new' %}">Add an agent</a></header>
+<header class="page-head"><div><a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a><h1>Agent access {% help_tip 'agent_connection' %}</h1><p>Choose which accounts each agent can see, what it can read and which changes it can make.</p></div><a class="button primary" href="{% url 'agent_new' %}">Add an agent</a></header>
 <div class="dashboard-grid">
   <section class="panel">
     <div class="panel-head"><h2>Authorized agents</h2></div>
@@ -16,10 +17,11 @@
     {% empty %}<li class="empty">No agents have been authorized.</li>{% endfor %}</ul>
     <div class="data-card"><p>Local MCP endpoint</p><code>{{ local_endpoint }}</code>
       {% if hosted_endpoint %}<p>Hosted MCP endpoint</p><code>{{ hosted_endpoint }}/agent/mcp</code>{% else %}<p class="quiet">Hosted OAuth access is disabled on this installation.</p>{% endif %}
+      <p><a href="https://github.com/ichigoteguz/dueframe/blob/main/README.md#connect-an-ai-agent" rel="noreferrer">How to connect a client to Dueframe</a></p>
     </div>
   </section>
   <section class="panel">
-    <div class="panel-head"><h2>Changes &amp; review</h2>{% if pending %}<span class="status amber">{{ pending }} awaiting review</span>{% endif %}</div>
+    <div class="panel-head"><h2>Changes &amp; review {% help_tip 'agent_changes' %}</h2>{% if pending %}<span class="status amber">{{ pending }} awaiting review</span>{% endif %}</div>
     <ul class="event-list">{% for change in page %}
       <li><div class="event-name"><a href="{% url 'agent_change' change.pk %}">{{ change.grant }} · {{ change.get_state_display }}</a><small>{{ change.submitted_at|date:'M j, Y, g:i a' }} · {{ change.request_id }}</small></div></li>
     {% empty %}<li class="empty">No agent changes yet.</li>{% endfor %}</ul>

@@ -1,7 +1,7 @@
-{% extends 'ledger/base.html' %}{% load ledger_display l10n %}
+{% extends 'ledger/base.html' %}{% load guidance ledger_display l10n %}
 {% block title %}{% if entry.obligation_links %}Linked obligations{% else %}Link obligations{% endif %} · Dueframe{% endblock %}
 {% block content %}
-<header class="page-head"><div><a class="back" href="{{ back_href }}">‹ Back</a><h1>{% if entry.obligation_links %}Linked obligations{% else %}Link obligations{% endif %}</h1><p>{{ entry.description }} · {{ entry.posted_on|date:'M j, Y' }} · {{ entry.type_label }}</p></div><strong>{{ entry.amount_cents|money }}</strong></header>
+<header class="page-head"><div><a class="back" href="{{ back_href }}">‹ Back</a><h1>{% if entry.obligation_links %}Linked obligations {% help_tip 'plan_linked' %}{% else %}Link obligations {% help_tip 'plan_link' %}{% endif %}</h1><p>{{ entry.description }} · {{ entry.posted_on|date:'M j, Y' }} · {{ entry.type_label }}</p></div><strong>{{ entry.amount_cents|money }}</strong></header>
 {% if entry.obligation_links %}
 <section class="panel">
   <div class="panel-head"><h2>{{ entry.account }} → {{ entry.counterparty }}</h2>{% if not entry.reconciliation_current %}<span class="status amber">Source changed</span>{% endif %}</div>
@@ -30,7 +30,7 @@
       {{ allocate.non_field_errors }}
       <div class="table-scroll"><table><thead><tr><th>Obligation</th><th>Remaining</th><th>Allocate</th></tr></thead><tbody>
       {% for item, state, pending, field in allocate.rows %}
-        <tr><th scope="row">{{ item }}</th><td data-label="Remaining">{% if state.remaining is not None %}{{ state.remaining|money }}{% else %}Unknown{% endif %}</td><td data-label="Allocate">{% if pending %}<a href="{% url 'payments' %}">Review scheduled or processing payment</a>{% elif field %}{{ field.errors }}<label><span class="sr-only">{{ field.label }}</span>{{ field }}</label>{% else %}Review the amount in the tracker{% endif %}</td></tr>
+        <tr><th scope="row">{{ item }}</th><td data-label="Remaining">{% if state.remaining is not None %}{{ state.remaining|money }}{% else %}Unknown{% endif %}</td><td data-label="Allocate">{% if pending %}<a href="{% url 'payments' %}">Review scheduled or processing payment</a>{% elif field %}{{ field.errors }}<label><span class="sr-only">{{ field.label }}</span>{{ field }}</label>{% else %}<a href="{% url 'obligation_edit' item.pk %}?next={{ request.get_full_path|urlencode:'' }}">Review the amount in the tracker</a>{% endif %}</td></tr>
       {% empty %}<tr><td colspan="3">No open obligations for this destination.</td></tr>{% endfor %}
       </tbody></table></div>
       {% if allocate.eligible %}
@@ -40,7 +40,7 @@
     </form>
   </section>
   <section class="panel">
-    <div class="panel-head"><h2>Link recorded payments</h2></div>
+    <div class="panel-head"><h2>Link recorded payments {% help_tip 'plan_recorded' %}</h2></div>
     <p>Select at least two posted payments covering at least two obligations. Their total must equal {{ entry.amount_cents|money }}.</p>
     <form method="post">
       {% csrf_token %}<input type="hidden" name="destination" value="{{ destination.pk }}">

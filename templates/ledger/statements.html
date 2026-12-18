@@ -1,8 +1,8 @@
-{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% extends 'ledger/base.html' %}{% load guidance ledger_display %}
 {% block title %}Statements · Dueframe{% endblock %}
 {% block content %}
 <header class="page-head">
-  <div><a class="back" href="{% url 'accounts' %}">‹ Accounts</a><h1>Statements</h1><p>{{ account }}</p></div>
+  <div><a class="back" href="{% url 'accounts' %}">‹ Accounts</a><h1>Statements {% help_tip 'plan_statements' %}</h1><p>{{ account }}</p></div>
   <div class="actions"><a class="button secondary" href="{% url 'promotions' account.pk %}">0% APR payoff</a><a class="button primary" href="{% url 'statement_new' account.pk %}?next={{ request.get_full_path|urlencode:'' }}">Add statement</a></div>
 </header>
 <div class="card-grid">
@@ -21,7 +21,7 @@
     {% if statement.obligation %}<p><a href="{% url 'obligation_edit' statement.obligation_id %}?next={{ request.get_full_path|urlencode:'' }}">{{ statement.obligation }}</a></p>{% endif %}
   </article>
   {% empty %}
-  <p class="empty standalone">No statements recorded for this card.</p>
+  <p class="empty standalone">No statements recorded for this card. <a href="{% url 'statement_imports' %}">Import a PDF statement</a></p>
   {% endfor %}
 </div>
 {% if page.paginator.num_pages > 1 %}

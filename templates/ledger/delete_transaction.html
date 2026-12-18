@@ -5,6 +5,8 @@
 <section class="panel data-card edit-form">
   <p>{% include 'ledger/transaction_accounts.html' %}</p>
   <p>This permanently removes the transaction from your ledger and reports.</p>
+  {% if entry.payment_id or entry.obligation_links %}<p>The recorded payments stay in <a href="{% url 'payments' %}">Payment history</a>.</p>
+  {% elif entry.receipt_id %}<p>The received deposit stays in <a href="{% url 'income' %}">Income</a>.</p>{% endif %}
   <form class="actions" method="post">
     {% csrf_token %}
     <button class="button account-delete-button" type="submit">Delete transaction</button>

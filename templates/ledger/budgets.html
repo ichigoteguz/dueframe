@@ -1,16 +1,18 @@
-{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% extends 'ledger/base.html' %}{% load guidance ledger_display %}
 {% block title %}Budgets and reports · Dueframe{% endblock %}
 {% block content %}
 <header class="page-head">
-  <div><h1>Budgets &amp; reports</h1><p>Compare posted spending with your monthly category limits.</p></div>
+  <div><h1>Budgets &amp; reports {% help_tip 'plan_budgets' %}</h1><p>Compare posted spending with your monthly category limits.</p></div>
   <div class="actions"><a class="button secondary" href="{% url 'classification' %}">Manage categories</a><a class="button primary" href="{% url 'budget_new' %}?month={{ current|date:'Y-m' }}">Add monthly budget</a></div>
 </header>
+<div class="clara-workspace">
+<div class="clara-records">
 <div class="cash-flow-panels">
   <section class="panel">
-    <div class="panel-head">{% include 'ledger/report_month.html' %}</div>
+    <div class="panel-head">{% include 'ledger/report_month.html' %}<a href="{% url 'transactions' %}?month={{ current|date:'Y-m' }}">View transactions</a></div>
     <div class="data-card">
       <dl class="account-stats">
-        <div><dt>Net spending</dt><dd>{{ summary.spending|money }}</dd><small>{{ uncategorized|money }} uncategorized</small></div>
+        <div><dt>Net spending {% help_tip 'plan_spending' %}</dt><dd>{{ summary.spending|money }}</dd><small>{{ uncategorized|money }} uncategorized</small></div>
         <div><dt>Earned income</dt><dd>{{ summary.earned|money }}</dd><small>{{ summary.other_income|money }} in other income</small></div>
         <div><dt>Regular support</dt><dd>{{ summary.regular_support|money }}</dd></div>
         <div><dt>Exceptional assistance</dt><dd>{{ summary.assistance|money }}</dd></div>
@@ -38,10 +40,13 @@
     </div>
   </section>
   <section class="panel">
-    <div class="panel-head"><h2>Balance snapshots</h2></div>
+    <div class="panel-head"><h2>Balance snapshots {% help_tip 'plan_snapshots' %}</h2></div>
     <ul class="event-list">{% for snapshot in snapshots %}
       <li><div class="event-name"><strong>{{ snapshot.account }}</strong><small>{{ snapshot.as_of|date:'M j, Y' }}</small></div><span class="event-value">{{ snapshot.balance_cents|money }}</span></li>
     {% empty %}<li class="empty">No dated balances saved for this month.</li>{% endfor %}</ul>
   </section>
+</div>
+</div>
+{% include 'ledger/clara_scene.html' with scene='budgets' only %}
 </div>
 {% endblock %}

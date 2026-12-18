@@ -1,20 +1,24 @@
-{% extends 'ledger/base.html' %}{% load ledger_display l10n %}
+{% extends 'ledger/base.html' %}{% load guidance ledger_display l10n %}
 {% block title %}Monthly tracker · Dueframe{% endblock %}
 {% block content %}
 <header class="page-head">
-  <div><p class="kicker">Payment planning</p><h1>Monthly tracker</h1></div>
+  <div><p class="kicker">Payment planning</p><h1>Monthly tracker {% help_tip 'plan_tracker' %}</h1></div>
   <div class="actions">
     {% include 'ledger/totals_visibility.html' with page='tracker' %}
     <a class="button primary" href="{% url 'obligation_new' %}?month={{ current|date:'Y-m' }}&amp;next={{ request.get_full_path|urlencode:'' }}">Add one-time obligation</a>
   </div>
 </header>
+<div class="clara-workspace">
+<div class="clara-records">
 {% include 'ledger/tracker_payday.html' %}
 <section class="panel tracker-panel">
   <div class="panel-head period"><div class="period-nav">
     <a class="button secondary square" aria-label="Previous month" href="?month={{ previous|date:'Y-m' }}&amp;route={{ chosen_route|urlencode }}&amp;status={{ chosen_status|urlencode }}&amp;sort={{ chosen_sort|urlencode }}{% if chosen_account %}&amp;account={{ chosen_account|unlocalize }}{% endif %}">‹</a>
     <h2>{{ current|date:'F Y' }}</h2>
     <a class="button secondary square" aria-label="Next month" href="?month={{ next_month|date:'Y-m' }}&amp;route={{ chosen_route|urlencode }}&amp;status={{ chosen_status|urlencode }}&amp;sort={{ chosen_sort|urlencode }}{% if chosen_account %}&amp;account={{ chosen_account|unlocalize }}{% endif %}">›</a>
-  </div></div>
+  </div>
+    {% if rows %}<p>Payment actions {% help_tip 'plan_payment_actions' %}</p>{% endif %}
+  </div>
   <form method="get" class="filters">
     <label>Billing month <input type="month" name="month" value="{{ current|date:'Y-m' }}"></label>
     {% include 'ledger/destination_account_filter.html' %}
@@ -51,4 +55,7 @@
 </section>
 {% include 'ledger/tracker_weekly_totals.html' %}
 {% include 'ledger/totals.html' %}
+</div>
+{% include 'ledger/clara_scene.html' with scene='tracker' only %}
+</div>
 {% endblock %}

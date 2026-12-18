@@ -1,8 +1,13 @@
 {% extends 'ledger/base.html' %}
+{% load guidance %}
 {% block title %}Import History · Dueframe{% endblock %}
 {% block content %}
 <header class="page-head">
-  <div><a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a><h1>Import History</h1></div>
+  <div>
+    <a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a>
+    <h1>Import History {% help_tip 'import_queue' %}</h1>
+    {% if bank_enabled %}<p>Refreshing <a href="{% url 'bank_connection' %}">bank connections</a> can update balances before you review transactions. {% help_tip 'bank_refresh' %}</p>{% endif %}
+  </div>
   {% if bank_enabled %}{% include 'ledger/bank_refresh_button.html' %}{% endif %}
 </header>
 <nav class="actions account-filters" aria-label="Import status">

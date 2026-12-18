@@ -7,7 +7,12 @@ from urllib.parse import urljoin, urlsplit
 
 PROJECT_URL = 'https://demo.invalid/dueframe/'
 README_URL = 'https://github.com/ichigoteguz/dueframe'
-ASSETS = {'assets/app.css', 'assets/icon-192.png', 'assets/menu.js', 'assets/theme.js'}
+SCENES = {
+    'index.html': 'assets/clara/overview.webp', 'tracker': 'assets/clara/tracker.webp',
+    'transactions': 'assets/clara/investigation.webp', 'budgets': 'assets/clara/budgets.webp',
+}
+ASSETS = {'assets/app.css', 'assets/icon-192.png', 'assets/menu.js', 'assets/theme.js',
+          'assets/clara/ledger.svg', *SCENES.values()}
 
 
 class Document(HTMLParser):
@@ -42,6 +47,9 @@ def verify(root):
     for file, doc in documents.items():
         if doc.forbidden_controls:
             raise ValueError(f'Unexpected controls in {file}: {doc.forbidden_controls}')
+        if markup[file].count('<option value="clara">Clara’s Ledger</option>') != 1:
+            raise ValueError(f'Missing or duplicate Clara’s Ledger option in {file}')
+        scenes = []
         for tag, attr, ref in doc.references:
             parsed = urlsplit(ref)
             if tag == 'a' and attr == 'href' and (ref.startswith(f'{README_URL}#') or ref == f'{README_URL}/releases'):
@@ -55,8 +63,13 @@ def verify(root):
                 relative += 'index.html'
             if relative not in files:
                 raise ValueError(f'Missing site link in {file}: {ref}')
+            if tag == 'img' and relative.startswith('assets/clara/'):
+                scenes.append(relative)
             if target.fragment and (relative not in documents or target.fragment not in documents[relative].ids):
                 raise ValueError(f'Missing section in {file}: {ref}')
+        expected_scene = SCENES.get(file.partition('/')[0])
+        if scenes != ([expected_scene] if expected_scene else []):
+            raise ValueError(f'Incorrect Clara artwork in {file}: {scenes}, expected {expected_scene}')
 
     samples = {
         'index.html': ['Fictional data', 'Upcoming obligations', 'Example paycheck'],

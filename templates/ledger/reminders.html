@@ -1,8 +1,8 @@
-{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% extends 'ledger/base.html' %}{% load guidance ledger_display %}
 {% block title %}Reminders · Dueframe{% endblock %}
 {% block content %}
 <header class="page-head">
-  <div><h1>Reminders</h1><p>Open bills and card payments by due date.</p></div>
+  <div><h1>Reminders {% help_tip 'plan_reminders' %}</h1><p>Open bills and card payments by due date.</p></div>
   <a class="button secondary" href="{% url 'tracker' %}">Open monthly tracker</a>
 </header>
 <div class="dashboard-grid">
@@ -23,10 +23,10 @@
   </section>
   <section>
     <form method="post" class="panel data-card">
-      <h2>Reminder settings</h2>
+      <h2>Reminder settings {% help_tip 'plan_reminder_settings' %}</h2>
       {% csrf_token %}{{ form.non_field_errors }}
       <div class="form-grid">
-        <div class="field">{{ form.lead_days.as_field_group }}</div>
+        <div class="field">{{ form.lead_days.as_field_group }}<p class="quiet">Enter 0 to 30 days.</p></div>
         <div class="field">{{ form.include_overdue.as_field_group }}</div>
         {% if ntfy_configured %}
         <div class="field">{{ form.digest_time.as_field_group }}</div>
@@ -34,10 +34,10 @@
         {% endif %}
       </div>
       {% if ntfy_configured %}
-        <p class="quiet">Sends one message on days with open reminders. Bill details are available after signing in to Dueframe.</p>
+        <p class="quiet">Sends one message on days with open reminders. Bill details are available after signing in to Dueframe. <a href="https://docs.ntfy.sh/subscribe/phone/" rel="noreferrer">Set up ntfy on your phone</a></p>
         {% if preferences.last_digest_on %}<p class="quiet">Last attempt {{ preferences.last_digest_on|date:'M j, Y' }} · {{ preferences.get_last_digest_status_display }}</p>{% endif %}
       {% else %}
-        <p class="quiet">Phone notifications require a self-hosted ntfy topic configured on this installation.</p>
+        <p class="quiet">Phone notifications require a self-hosted ntfy topic configured on this installation. <a href="https://github.com/ichigoteguz/dueframe/blob/main/README.md#set-up-reminders" rel="noreferrer">Set up the ntfy relay</a></p>
       {% endif %}
       <div class="actions"><button class="button primary" type="submit">Save settings</button></div>
     </form>

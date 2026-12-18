@@ -2,6 +2,7 @@
   <form method="post" action="{% url 'transaction_type_new' %}" class="form-stack">
     {% csrf_token %}
     <h2 id="type-dialog-title">Add type or subtype</h2>
+    <p>Choose Main type to set how this entry affects totals. A subtype inherits its parent’s accounting behavior.</p>
     <p data-type-errors role="alert" hidden></p>
     {{ type_form.as_div }}
     <div class="actions"><button class="button primary" type="submit">Save type</button><button class="button secondary" type="button" data-type-cancel>Cancel</button></div>

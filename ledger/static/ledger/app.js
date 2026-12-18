@@ -6,6 +6,86 @@ if (menu) {
   });
 }
 
+// Native popovers escape clipped panels and provide Escape, light dismissal and
+// focus return. Keep them near the question, including at high zoom.
+for (const trigger of document.querySelectorAll('.help-trigger')) {
+  const panel = document.getElementById(trigger.getAttribute('popovertarget'));
+  const position = () => {
+    const box = trigger.getBoundingClientRect();
+    const edge = 12;
+    const right = document.documentElement.clientWidth - panel.offsetWidth - edge;
+    const bottom = window.innerHeight - panel.offsetHeight - edge;
+    const top = box.bottom + 6 <= bottom ? box.bottom + 6 : box.top - panel.offsetHeight - 6;
+    panel.style.left = Math.max(edge, Math.min(box.left - 12, right)) + 'px';
+    panel.style.top = Math.max(edge, Math.min(top, bottom)) + 'px';
+  };
+  const setOpen = open => {
+    trigger.setAttribute('aria-expanded', String(open));
+    if (open) {
+      position();
+      window.addEventListener('resize', position);
+      window.addEventListener('scroll', position, true);
+    } else {
+      window.removeEventListener('resize', position);
+      window.removeEventListener('scroll', position, true);
+    }
+  };
+  if ('showPopover' in panel) {
+    panel.addEventListener('toggle', event => setOpen(event.newState === 'open'));
+  } else {
+    panel.hidden = true;
+    const toggle = open => {
+      panel.hidden = !open;
+      setOpen(open);
+    };
+    trigger.addEventListener('click', () => toggle(panel.hidden));
+    panel.querySelector('.help-close').addEventListener('click', () => { toggle(false); trigger.focus(); });
+    document.addEventListener('click', event => {
+      if (!panel.hidden && !panel.contains(event.target) && !trigger.contains(event.target)) toggle(false);
+    });
+    document.addEventListener('keydown', event => {
+      if (!panel.hidden && event.key === 'Escape') { toggle(false); trigger.focus(); }
+    });
+  }
+}
+
+const preview = document.querySelector('.guide-preview');
+if (preview) {
+  const openTask = () => {
+    const task = document.getElementById(location.hash.slice(1));
+    if (task?.matches('.guide-entry')) {
+      task.open = true;
+      task.scrollIntoView();
+    }
+  };
+  openTask();
+  window.addEventListener('hashchange', openTask);
+}
+if (preview && typeof preview.showModal === 'function') {
+  const photo = preview.querySelector('img');
+  const zoom = preview.querySelector('[data-zoom]');
+  zoom.addEventListener('click', () => {
+    const enlarged = photo.classList.toggle('full-size');
+    zoom.textContent = enlarged ? 'Fit to window' : 'Zoom in';
+  });
+  for (const link of document.querySelectorAll('.guide-image')) {
+    link.addEventListener('click', event => {
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      event.preventDefault();
+      photo.src = link.href;
+      photo.alt = link.querySelector('img').alt;
+      photo.classList.remove('full-size');
+      zoom.textContent = 'Zoom in';
+      preview.querySelector('a').href = link.href;
+      preview.querySelector('h2').textContent = link.dataset.title;
+      preview.showModal();
+    });
+  }
+  preview.addEventListener('click', event => {
+    if (event.target === preview) preview.close();
+  });
+}
+
 const totalsVisibility = document.querySelector('[data-totals-visibility]');
 if (totalsVisibility) {
   const storageKey = `dueframe.totals.${totalsVisibility.dataset.totalsVisibility}`;

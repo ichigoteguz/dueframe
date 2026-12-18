@@ -1,0 +1,12 @@
+<button class="help-trigger" type="button" popovertarget="{{ id }}" aria-label="Help — {{ title }}">
+  <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="9.25"/>
+    <path d="M9.2 9.1a2.85 2.85 0 0 1 5.6.6c0 2.3-2.8 2.3-2.8 4.2M12 17h.01"/>
+  </svg>
+</button><span class="help-popover" popover="auto" id="{{ id }}" role="group" aria-labelledby="{{ id }}-title">
+  <button type="button" class="help-close" popovertarget="{{ id }}" popovertargetaction="hide" aria-label="Close help">×</button>
+  <b id="{{ id }}-title">{{ title }}</b>
+  <span class="help-copy">{{ body }}</span>
+  {% for url, label, external in links %}<a href="{{ url }}"{% if external %} rel="noreferrer"{% endif %}>{{ label }}{% if external %} <span aria-hidden="true">↗</span>{% endif %}</a>{% endfor %}
+  {% if illustration %}<a class="help-example" href="{% url 'setup_step' 'guide' %}#{{ illustration }}">See an example in the Setup guide</a>{% endif %}
+</span>

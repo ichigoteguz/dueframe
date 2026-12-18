@@ -1,7 +1,7 @@
-{% extends 'ledger/base.html' %}
+{% extends 'ledger/base.html' %}{% load guidance %}
 {% block title %}Categories and rules · Dueframe{% endblock %}
 {% block content %}
-<header class="page-head"><div><a class="back" href="{{ back_href }}">‹ Transactions</a><h1>Categories &amp; rules</h1><p>Match a merchant or description, optionally on a specific account. The lowest priority number wins.</p></div></header>
+<header class="page-head"><div><a class="back" href="{{ back_href }}">‹ Transactions</a><h1>Categories &amp; rules {% help_tip 'plan_classification' %}</h1><p>Match a merchant or description, optionally on a specific account. The lowest priority number wins.</p></div></header>
 <div class="dashboard-grid">
   <section class="panel">
     <div class="panel-head"><h2>Classification rules</h2><a class="button secondary compact" href="{% url 'classification_new' 'rule' %}?next={{ request.get_full_path|urlencode:'' }}">Add rule</a></div>
@@ -15,7 +15,7 @@
   </section>
 </div>
 <section class="panel" id="suggested-rules">
-  <div class="panel-head"><h2>Suggested import rules</h2></div>
+  <div class="panel-head"><div><h2>Suggested import rules {% help_tip 'plan_suggestions' %}</h2>{% if suggestions %}<p>Dismiss also turns off automatic type suggestions for that pattern.</p>{% endif %}</div></div>
   <ul class="event-list">{% for suggestion, account, type_label, source_label in suggestions %}
     <li>
       <div class="event-name"><strong>{{ suggestion.description }}</strong><small>{{ account }} · {{ source_label }} → {{ type_label }} · {{ suggestion.date_count }} matching dates</small></div>

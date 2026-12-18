@@ -1,8 +1,8 @@
-{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% extends 'ledger/base.html' %}{% load ledger_display guidance %}
 {% block title %}Review statement import · Dueframe{% endblock %}
 {% block content %}
 <header class="page-head">
-  <div><a class="back" href="{% url 'import_history' %}">‹ Import History</a><h1>{% if batch.origin == 'bank' %}{% if batch.committed_at %}Reviewed bank import{% else %}Review bank import{% endif %}{% elif batch.committed_at %}Reviewed statement{% else %}Review statement import{% endif %}</h1><p>{{ batch.account }} · {{ batch.source }}</p></div>
+  <div><a class="back" href="{% url 'import_history' %}">‹ Import History</a><h1>{% if batch.origin == 'bank' %}{% if batch.committed_at %}Reviewed bank import{% else %}Review bank import{% endif %}{% elif batch.committed_at %}Reviewed statement{% else %}Review statement import{% endif %} {% if batch.committed_at %}{% help_tip 'import_results' %}{% else %}{% help_tip 'import_actions' %}{% endif %}</h1><p>{{ batch.account }} · {{ batch.source }}</p></div>
   <div class="actions">{% if has_pdf %}<a class="button secondary" href="{% url 'statement_import_download' batch.pk %}">Download original PDF</a><a class="button secondary" href="{% url 'statement_original_delete' batch.pk %}">Delete original PDF</a>{% endif %}<a class="button secondary" href="{% url 'statement_import_delete' batch.pk %}">Delete statement import</a></div>
 </header>
 {% for error in errors %}<p class="notice" role="alert">{{ error }}</p>{% endfor %}
@@ -10,7 +10,7 @@
 {% if not batch.committed_at %}<form method="post" class="cash-flow-panels">{% csrf_token %}{% else %}<div class="cash-flow-panels">{% endif %}
 {% if has_summary %}
 <section class="panel">
-  <div class="panel-head"><h2>Statement fields</h2></div>
+  <div class="panel-head"><h2>Statement fields {% if not batch.committed_at %}{% help_tip 'import_summary' %}{% endif %}</h2></div>
   <div class="data-card">
     <dl class="account-stats">{% for label, value, money_value in summary %}<div><dt>{{ label }}</dt><dd>{% if not value %}—{% elif money_value %}{{ value.value|money }}{% else %}{{ value.value }}{% endif %}</dd>{% if value.page %}<small>Page {{ value.page }}</small>{% endif %}</div>{% endfor %}</dl>
     {% if batch.committed_at %}
@@ -23,7 +23,7 @@
 </section>
 {% endif %}
 <section class="panel">
-  <div class="panel-head"><h2>Posted transactions</h2>{% if not batch.committed_at %}<a href="{% url 'classification' %}#suggested-rules">Classification rules</a>{% endif %}</div>
+  <div class="panel-head"><h2>Posted transactions {% if not batch.committed_at %}{% help_tip 'import_types' %}{% endif %}</h2>{% if not batch.committed_at %}<a href="{% url 'classification' %}#suggested-rules">Classification rules</a>{% endif %}</div>
   <div class="table-scroll">
     <table class="tracker">
       <thead><tr><th scope="col">Description</th><th scope="col">Posted</th><th scope="col">Amount</th><th scope="col">Type</th><th scope="col">Action</th></tr></thead>

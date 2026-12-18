@@ -1,12 +1,15 @@
 {% extends 'ledger/base.html' %}
+{% load guidance %}
 {% block title %}Agent token · Dueframe{% endblock %}
 {% block content %}
-<header class="page-head"><div><a class="back" href="{% url 'agents' %}">‹ Agent access</a><h1>{{ grant }} is authorized</h1></div></header>
+<header class="page-head"><div><a class="back" href="{% url 'agents' %}">‹ Agent access</a><h1>{{ grant }} is authorized {% help_tip 'agent_credentials' %}</h1></div></header>
 <section class="panel data-card">
-  <p>Save this token in your agent’s secret storage. It is shown once.</p>
+  <p>Save this token in your agent’s secret storage. It is shown once. Use the endpoint below as the server URL for Streamable HTTP.</p>
   <div class="form-stack">
     <label>MCP endpoint <input type="text" value="{{ endpoint }}" readonly></label>
     <label>Bearer token <input type="text" value="{{ token }}" readonly spellcheck="false" autocomplete="off"></label>
   </div>
+  <p><a href="https://github.com/ichigoteguz/dueframe/blob/main/README.md#set-up-codex-on-windows" target="_blank" rel="noopener noreferrer">Codex setup on Windows (opens in a new tab)</a></p>
+  <p>If you lose or share the token, <a href="{% url 'agents' %}">revoke access</a> and add the agent again to get a new one.</p>
 </section>
 {% endblock %}

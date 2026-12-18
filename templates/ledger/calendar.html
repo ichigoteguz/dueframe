@@ -1,8 +1,8 @@
-{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% extends 'ledger/base.html' %}{% load guidance ledger_display %}
 {% block title %}Calendar · Dueframe{% endblock %}
 {% block content %}
 <header class="page-head">
-  <div><p class="kicker">Payment planning</p><h1>Calendar</h1></div>
+  <div><p class="kicker">Payment planning</p><h1>Calendar {% help_tip 'plan_calendar' %}</h1></div>
   <div class="actions">
     {% include 'ledger/totals_visibility.html' with page='calendar' %}
     <a class="button secondary" href="?{% if weekly %}view=week&amp;on={{ today|date:'Y-m-d' }}{% else %}month={{ today|date:'Y-m' }}{% endif %}{{ filter_params }}">Today</a>

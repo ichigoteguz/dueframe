@@ -1,20 +1,46 @@
 {% extends 'ledger/base.html' %}
+{% load guidance %}
 {% block title %}Bank connections · Dueframe{% endblock %}
 {% block content %}
-<header class="page-head"><div><a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a><h1>Bank connections</h1><p>Connect banks through Plaid to refresh account balances and review posted transactions.</p></div>{% if connections %}{% include 'ledger/bank_refresh_button.html' %}{% endif %}</header>
+<header class="page-head">
+  <div>
+    <a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a>
+    <h1>Bank connections {% help_tip 'bank_access' %}</h1>
+    {% if connections %}
+      <p>A refresh can update matched balances and sends new posted transactions to <a href="{% url 'import_history' %}">Import History</a> for review. {% help_tip 'bank_refresh' %}</p>
+    {% else %}
+      <p>Connect banks through Plaid to refresh account balances and review posted transactions. Access is read-only.</p>
+    {% endif %}
+  </div>
+  {% if connections %}{% include 'ledger/bank_refresh_button.html' %}{% endif %}
+</header>
 {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
 {% if sandbox %}<p class="notice">Sandbox uses fictional accounts.</p>{% endif %}
 {% if not enabled %}
-<section class="panel data-card"><h2>Set up free bank access</h2><p>This installation is ready for Plaid’s free Trial plan. Set up a free Trial in the provider dashboard, then configure the private credentials for Dueframe.</p><a class="button secondary" href="https://plaid.com/docs/account/billing/#trial-plans" rel="noreferrer">Free Trial details</a></section>
+<section class="panel data-card">
+  <h2>Set up free bank access</h2>
+  {% if sandbox %}
+  <p>Sandbox requires a separate development installation with debug mode enabled, a Client ID and a Sandbox secret from <a href="https://dashboard.plaid.com/developers/keys" rel="noreferrer">Plaid API Keys</a>. Keep the live server in production mode.</p>
+  {% else %}
+  <p>This installation needs Plaid credentials before a bank can be connected.</p>
+  <ol>
+    <li>Confirm the free Trial plan in the <a href="https://dashboard.plaid.com/overview" rel="noreferrer">Plaid Dashboard</a>. Eligible teams can <a href="https://dashboard.plaid.com/trial-plan" rel="noreferrer">apply for a Trial</a>.</li>
+    <li>The server owner needs the Client ID and Production secret from <a href="https://dashboard.plaid.com/developers/keys" rel="noreferrer">Plaid API Keys</a>. Keep the secret in a private file on the host.</li>
+    <li>Follow the <a href="https://github.com/ichigoteguz/dueframe/blob/main/README.md#connect-a-bank-with-the-free-plaid-trial" rel="noreferrer">Dueframe server setup instructions</a>, then return here and select <strong>Start bank sign-in</strong>.</li>
+  </ol>
+  <p>Plaid allows up to 10 live connections on a Trial. Disconnecting a bank does not free a spot. <a href="https://plaid.com/docs/account/billing/#trial-plans" rel="noreferrer">Free Trial details</a></p>
+  {% endif %}
+  <a href="{% url 'statement_imports' %}">Use a downloaded PDF without connecting a bank</a>
+</section>
 {% else %}
 <div class="cash-flow-panels">
   {% if link %}
-  <section class="panel data-card"><h2>Finish bank sign-in</h2><p>Authorize the accounts you want Dueframe to read in Plaid, then return here to finish.</p>
+  <section class="panel data-card"><h2>Finish bank sign-in</h2><p>Open Plaid in a new tab and authorize the accounts you want Dueframe to read. Return here and select <strong>Check connection</strong> to finish. Then choose <strong>Load bank accounts</strong> to match your accounts.</p>
     <div class="actions"><a class="button primary" href="{{ link.url }}" target="_blank" rel="noopener noreferrer">Open Plaid sign-in</a><form method="post">{% csrf_token %}<button class="button secondary" name="action" value="finish" type="submit">Check connection</button></form></div>
   </section>
   {% else %}
   <section class="panel data-card"><h2>{% if connections %}Connect another bank{% else %}Connect a bank{% endif %}</h2>
-    {% if not sandbox %}<p>Plaid’s free Trial allows up to 10 bank logins in total, including ones you later disconnect.</p>{% endif %}
+    {% if not sandbox %}<p>Check your plan and usage in the <a href="https://dashboard.plaid.com/overview" rel="noreferrer">Plaid Dashboard</a>. Plaid’s <a href="https://plaid.com/docs/account/billing/#trial-plans" rel="noreferrer">free Trial</a> allows up to 10 bank logins in total, including ones you later disconnect.</p>{% endif %}
     <form class="form-stack" method="post">{% csrf_token %}<label class="check-label"><input type="checkbox" name="confirm_trial" value="yes" required>{% if sandbox %}Use fictional Sandbox accounts{% else %}My Plaid Dashboard shows the free Trial plan{% endif %}</label><button class="button primary" name="action" value="start" type="submit">{% if connections %}Add another bank{% else %}Start bank sign-in{% endif %}</button></form>
   </section>
   {% endif %}
@@ -25,6 +51,7 @@
     <article class="panel data-card">
       <h2>{{ name }}</h2>
       {% if form and key == selected_key %}
+        <p>Choose a <a href="{% url 'accounts' %}">Dueframe account</a> of the same kind. Preview and Save account match both save this choice. You cannot change the match later. {% help_tip 'bank_match' %}</p>
         {% if mappings %}<ul>{% for bank, account in mappings %}{% if account %}<li>{{ bank.name }}{% if bank.mask %} · ending {{ bank.mask }}{% endif %} is mapped to {{ account }}.</li>{% endif %}{% endfor %}</ul>{% endif %}
         <form class="form-stack" method="post">{% csrf_token %}<input type="hidden" name="connection" value="{{ key }}">{{ form.as_div }}<div class="actions"><button class="button primary" name="action" value="preview" type="submit">Preview posted transactions</button><button class="button secondary" name="action" value="match" type="submit">Save account match</button></div></form>
       {% else %}
@@ -32,11 +59,12 @@
       {% endif %}
       <details{% if rename_form.is_bound %} open{% endif %}>
         <summary>Rename connection</summary>
+        <p>Only the name shown in Dueframe changes. Your bank login and account matches stay in place.</p>
         <form class="form-stack" method="post">{% csrf_token %}<input type="hidden" name="connection" value="{{ key }}">{{ rename_form.as_div }}<button class="button secondary" name="action" value="rename" type="submit">Save name</button></form>
       </details>
       <details>
         <summary>Disconnect {{ name }}</summary>
-        <p>Saved transactions and reviews stay in Dueframe.</p>
+        <p>Saved transactions and reviews stay in Dueframe.{% if not sandbox %} This login still counts toward the Trial limit.{% endif %}</p>
         <form class="form-stack" method="post">{% csrf_token %}<input type="hidden" name="connection" value="{{ key }}"><label class="check-label"><input type="checkbox" name="confirm_disconnect" value="yes" required>Revoke access to this bank login</label><button class="button secondary" name="action" value="disconnect" type="submit">Disconnect</button></form>
       </details>
     </article>

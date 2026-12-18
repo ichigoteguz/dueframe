@@ -1,6 +1,6 @@
-{% if weekly_totals %}
+{% load guidance %}{% if weekly_totals %}
 <section class="panel totals tracker-weekly-totals">
-  <div class="panel-head"><h2>Weekly subtotals</h2></div>
+  <div class="panel-head"><h2>Weekly subtotals{% if not sample_date %} {% help_tip 'plan_weeks' %}{% endif %}</h2></div>
   <div class="table-scroll">
     <table>
       <thead>

@@ -1,17 +1,26 @@
 {% extends 'ledger/base.html' %}
+{% load guidance %}
 {% block title %}Import PDF statement · Dueframe{% endblock %}
 {% block content %}
-<header class="page-head"><div><a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a><h1>Import PDF statement</h1></div><a class="button secondary" href="{% url 'import_history' %}">Import History</a></header>
-<section class="panel data-card">
+<header class="page-head"><div><a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a><h1>Import PDF statement {% help_tip 'pdf_file' %}</h1></div><a class="button secondary" href="{% url 'import_history' %}">Import History</a></header>
+<div class="dashboard-grid">
+  <section class="panel data-card">
+    <h2>Choose an account and file</h2>
     <p>Use the original downloaded PDF with selectable text. Dueframe reads US-dollar statements locally. Maximum 8 MB and 60 pages.</p>
+    <form method="post" enctype="multipart/form-data" class="form-stack">
+      {% csrf_token %}{{ form.as_div }}
+      <p>Preview saves the original PDF for review. Transactions are added only when you save the review.</p>
+      <button class="button primary" type="submit">Preview statement</button>
+    </form>
+  </section>
+  <section class="panel data-card">
+    <h2>Supported statement formats</h2>
     <ul>
       <li>Checking and savings tables with date, description, and signed amount or debit and credit columns.</li>
       <li>Capital One 360 statements with one checking or savings section per account type. Select the matching account to preview just that section.</li>
       <li>Credit card activity tables with date, merchant or description, and amount, plus labeled statement summaries.</li>
     </ul>
-    <form method="post" enctype="multipart/form-data" class="form-stack">
-      {% csrf_token %}{{ form.as_div }}
-      <button class="button primary" type="submit">Preview statement</button>
-    </form>
-</section>
+    <a href="{% url 'account_new' %}">Add a missing account</a>
+  </section>
+</div>
 {% endblock %}

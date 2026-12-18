@@ -35,6 +35,7 @@ from .services import (PAYMENT_EVENT_FIELDS, TRANSITIONS, active_obligations, ac
                        obligation_positions, planning_obligations, position, promotion_payoff, quick_payment,
                        record_payment, refresh_future, shift_month, totals, valid_month, visible_installments,
                        weekly_payment_subtotals, with_payoff_date)
+from .setup_guidance import GUIDE, WORKBOOK
 from .setup_review import REVIEW_STEPS, resolve_import_entry, review_queues, tracker_source
 from .statement_views import delete_original
 from .workbook import MAX_UPLOAD, load_workbook_snapshot, workbook_path
@@ -533,6 +534,7 @@ def setup_guide(request, step=None):
     index = list(REVIEW_STEPS).index(step)
     return render(request, 'ledger/setup_guide.html', {
         'step': step, 'step_title': REVIEW_STEPS[step], 'tabs': tabs, 'rows': rows,
+        'guide': GUIDE, 'workbook_task': WORKBOOK.get(step),
         'pending': sum(counts.values()), 'next_step': tabs[index + 1] if index + 1 < len(tabs) else None,
         'has_import': ImportBatch.objects.exists(),
     })

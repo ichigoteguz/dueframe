@@ -6,6 +6,12 @@ Developed with OpenAI Codex
 
 Track recurring bills, record payments, preview cash flow across paydays, and review transactions against budgets. Dueframe supports local PDF statement review and an optional read-only Plaid connection for account balances and posted transactions.
 
+## Find help in Dueframe
+
+Open **Setup guide → Using Dueframe** for illustrated instructions. Start with **Your first bill** or jump to dates and paydays, spending and debt, or imports and access. Select a task to see its steps and links. Select **Enlarge** on any sample, then **Zoom in** to inspect a field. Every screenshot shows fictional data.
+
+Select the circled question mark beside a heading or setting to see how it works. Keyboard users can press **Enter** or **Space**, use **Tab** to reach related links, and press **Escape** to close help. Many explanations link directly to the matching illustrated task. The four workbook tabs keep the examples separate from the records awaiting your review.
+
 ## Start on Windows
 
 [Download the stable Windows 11 installer](https://github.com/ichigoteguz/dueframe/releases/latest) or [browse prereleases](https://github.com/ichigoteguz/dueframe/releases) to try newer features. The wizard prepares Docker, sets up local HTTPS, and lets you start with an empty ledger or restore a backup. Phone access is optional. [Follow the illustrated installation guide](docs/install-windows.md) for the wizard, help with Windows prompts, Android setup, and the manual Docker fallback.
@@ -53,7 +59,9 @@ docker compose -f compose.review.yaml up -d --build --wait
 
 Open [the demo](http://localhost:8044/) and sign in as `review` with the password `dueframe-demo-only`. The demo generates fictional obligations, payments, and a paycheck schedule in its own Docker volume. After the first launch, start or stop **dueframe-review** from the Docker Desktop **Containers** list.
 
-Use **Appearance** in the sidebar or sign-in screen to select System, Light, or Dark. Dueframe remembers the choice in that browser.
+Use **Appearance** in the sidebar or sign-in screen to select System, Light, Dark, or **Clara’s Ledger**. Dueframe remembers the choice in that browser and updates other open tabs.
+
+Clara’s Ledger stays dark and uses forest green, cream, and brass. Clara welcomes you at sign-in, with a compact portrait on phones. On Overview, Monthly tracker, Transactions, and Budgets & reports, her illustration appears when there’s room beside the records. The public demo includes those four scenes and opens directly on Overview.
 
 ### GitHub Pages demo
 
@@ -295,3 +303,11 @@ $env:DUEFRAME_DATA_DIR = Join-Path $env:LOCALAPPDATA 'Dueframe\dev'
 ```
 
 Django keeps server-rendered pages, validation, authentication, migrations, and SQLite transactions in one application. Recurring rules take effect by billing month, and generated obligations carry their own date and amount snapshots. Posted allocations alone reduce outstanding amounts. Scheduled and processing payments retain their planned or initiated dates until reconciled. Balances use integer cents, with separate states for unknown amounts, estimates, and confirmed zero. The PWA caches public assets and an offline screen. Authenticated pages, uploads, and exports use `Cache-Control: no-store`.
+
+### Maintain the illustrated guide
+
+Keep required instructions visible. Use the [GOV.UK guidance on revealing details](https://design-system.service.gov.uk/components/details/) and [Carbon guidance on interactive help](https://carbondesignsystem.com/components/toggletip/usage/) for optional explanations. Give longer instructions a readable line length following [USWDS typography](https://designsystem.digital.gov/components/typography/). Let related controls share wide rows and [reflow on narrow screens](https://www.w3.org/WAI/WCAG22/Understanding/reflow.html).
+
+The guide text lives in `ledger/setup_guidance.py`. To regenerate the images, use the development Python environment with Node.js, Playwright for Node and its headless Chromium installed. Run `python -m demo.guide` and inspect the resulting PNGs in `ledger/static/ledger/guide/`. The generator creates a temporary review database, renders the actual Django templates with a fictional ledger, simulates the bank picker and serves the browser only local test pages and static assets. It accepts no installation address. Keep [screenshots focused on the relevant controls](https://developers.google.com/style/images) and never substitute captures from an owner session.
+
+Run `python -m demo.guide --check` for browser checks across phone, tablet and desktop widths in both system color schemes and Clara’s Ledger. This leaves the guide images unchanged. Run `python -m demo.clara` to check the theme picker, keyboard controls and image fallbacks and save synthetic previews in `.local/clara-review/`.

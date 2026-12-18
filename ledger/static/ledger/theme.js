@@ -4,7 +4,7 @@
   const root = document.documentElement;
   const themeColor = document.querySelector('meta[name="theme-color"]');
 
-  const normalize = (value) => value === 'dark' || value === 'light' ? value : 'system';
+  const normalize = (value) => ['dark', 'light', 'clara'].includes(value) ? value : 'system';
   let preference = 'system';
   try {
     preference = normalize(window.localStorage.getItem(storageKey));
@@ -13,16 +13,31 @@
   }
 
   function applyTheme() {
-    const dark = preference === 'dark' || preference === 'system' && system.matches;
+    const clara = preference === 'clara';
+    const dark = clara || preference === 'dark' || preference === 'system' && system.matches;
     root.dataset.theme = dark ? 'dark' : 'light';
-    if (themeColor) themeColor.content = dark ? '#0c1613' : '#142b27';
+    if (clara) root.dataset.appearance = 'clara';
+    else delete root.dataset.appearance;
+    if (themeColor) themeColor.content = clara ? '#102420' : dark ? '#0c1613' : '#142b27';
   }
 
   applyTheme();
   system.addEventListener('change', applyTheme);
 
   document.addEventListener('DOMContentLoaded', () => {
+    // Let the form or records reclaim the illustration's space if it fails to load.
+    for (const art of document.querySelectorAll('.clara-welcome img, .clara-scene img')) {
+      const collapse = () => { art.parentElement.hidden = true; };
+      art.addEventListener('error', collapse, { once: true });
+      if (art.complete && !art.naturalWidth) collapse();
+    }
     const choice = document.querySelector('[data-theme-choice]');
+    window.addEventListener('storage', (event) => {
+      if (event.key !== storageKey && event.key !== null) return;
+      preference = normalize(event.newValue);
+      if (choice) choice.value = preference;
+      applyTheme();
+    });
     if (!choice) return;
     choice.value = preference;
     choice.closest('label').hidden = false;
@@ -34,12 +49,6 @@
       } catch {
         // Apply the choice to this page even when it cannot be saved.
       }
-    });
-    window.addEventListener('storage', (event) => {
-      if (event.key !== storageKey && event.key !== null) return;
-      preference = normalize(event.newValue);
-      choice.value = preference;
-      applyTheme();
     });
   });
 })();

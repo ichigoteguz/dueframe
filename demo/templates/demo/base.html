@@ -36,7 +36,18 @@
       {% endfor %}
     </nav>
     {% endfor %}
+    {% if clara_scene %}
+    <div class="clara-workspace{% if section == 'transactions' %} transaction-workspace{% endif %}">
+      {% if section != 'transactions' %}<div class="clara-records">{% endif %}
+    {% endif %}
     {% block content %}{% endblock %}
+    {% if clara_scene %}
+      {% if section != 'transactions' %}</div>{% endif %}
+      <div class="clara-scene{% if section == 'transactions' %} clara-investigation{% endif %}" aria-hidden="true">
+        <img loading="lazy" src="{{ assets }}/clara/{{ clara_scene }}" alt="">
+      </div>
+    </div>
+    {% endif %}
   </main>
 </div>
 </body>

@@ -1,0 +1,19 @@
+{% load static %}
+<div class="guide-task">
+  <div>
+    <ol>
+      {% for line in task.steps %}<li>{{ line }}</li>{% endfor %}
+    </ol>
+    <div class="actions">
+      {% for target, label in task.links %}
+        {% if target|slice:":8" == "https://" %}<a href="{{ target }}" rel="noreferrer">{{ label }} <span aria-hidden="true">↗</span></a>
+        {% else %}<a href="{% url target %}">{{ label }}</a>{% endif %}
+      {% endfor %}
+    </div>
+  </div>
+  {% static 'ledger/guide/'|add:task.image|add:'.png' as illustration %}
+  <a class="guide-image" href="{{ illustration }}" data-title="{{ task.title }}" aria-label="Enlarge sample screenshot of {{ task.title }}">
+    <img src="{{ illustration }}" alt="{{ task.alt }}" loading="lazy">
+    <span>Sample data <b><svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><circle cx="8" cy="8" r="6"/><path d="m13 13 5 5M8 5v6M5 8h6"/></svg> Enlarge</b></span>
+  </a>
+</div>

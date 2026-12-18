@@ -1,7 +1,7 @@
-{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% extends 'ledger/base.html' %}{% load guidance ledger_display %}
 {% block title %}Early payoff · Dueframe{% endblock %}
 {% block content %}
-<header class="page-head"><div><a class="back" href="{{ back_href }}">‹ Back</a><h1>{% if payoff %}Early payoff{% else %}Record early payoff{% endif %}</h1><p>{{ label }} · {{ account }}</p></div></header>
+<header class="page-head"><div><a class="back" href="{{ back_href }}">‹ Back</a><h1>{% if payoff %}Early payoff{% else %}Record early payoff{% endif %} {% help_tip 'plan_payoff' %}</h1><p>{{ label }} · {{ account }}</p></div></header>
 {% if pending %}
 <section class="panel"><div class="panel-head"><h2>Review payments in progress</h2></div>
   <p>These payment records keep their current status after payoff. Check whether they still need to post.</p>

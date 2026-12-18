@@ -7,9 +7,9 @@
   <title>{% block title %}Dueframe{% endblock %}</title>
   <link rel="icon" href="{% static 'ledger/icon-192.png' %}">
   <link rel="manifest" href="/manifest.webmanifest">
-  <script src="{% static 'ledger/theme.js' %}"></script>
-  <link rel="stylesheet" href="{% static 'ledger/app.css' %}?v=18">
-  <script defer src="{% static 'ledger/app.js' %}?v=12"></script>
+  <script src="{% static 'ledger/theme.js' %}?v=2"></script>
+  <link rel="stylesheet" href="{% static 'ledger/app.css' %}?v=20">
+  <script defer src="{% static 'ledger/app.js' %}?v=13"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -21,19 +21,19 @@
     {% with route=request.resolver_match.url_name %}
     <nav id="navigation" aria-label="Main navigation">
       <a href="{% url 'dashboard' %}" {% if route == 'dashboard' %}aria-current="page"{% endif %}><span aria-hidden="true">▦</span>Overview</a>
-      <a href="{% url 'tracker' %}" {% if route == 'tracker' or route == 'obligation_edit' or route == 'obligation_new' %}aria-current="page"{% endif %}><span aria-hidden="true">☷</span>Monthly tracker</a>
+      <a href="{% url 'tracker' %}" {% if route == 'tracker' or route == 'obligation_edit' or route == 'obligation_new' or route == 'obligation_payoff' %}aria-current="page"{% endif %}><span aria-hidden="true">☷</span>Monthly tracker</a>
       <a href="{% url 'calendar' %}" {% if route == 'calendar' %}aria-current="page"{% endif %}><span aria-hidden="true">▣</span>Calendar</a>
       <a href="{% url 'reminders' %}" {% if route == 'reminders' %}aria-current="page"{% endif %}><span aria-hidden="true">◴</span>Reminders</a>
       <a href="{% url 'payments' %}" {% if route == 'payments' or route == 'payment_new' %}aria-current="page"{% endif %}><span aria-hidden="true">↗</span>Payment history</a>
       <a href="{% url 'forecast' %}" {% if route == 'forecast' %}aria-current="page"{% endif %}><span aria-hidden="true">↝</span>Cash-flow forecast</a>
       <a href="{% url 'income' %}" {% if route == 'income' or route == 'income_new' or route == 'income_edit' or route == 'income_receive' or route == 'savings_transfer_new' or route == 'savings_transfer_edit' %}aria-current="page"{% endif %}><span aria-hidden="true">↓</span>Income</a>
-      <a href="{% url 'transactions' %}" {% if route == 'transactions' or route == 'transaction_new' or route == 'transaction_edit' or route == 'transaction_from_source' or route == 'classification' or route == 'classification_new' or route == 'classification_edit' or route == 'reconciliation' %}aria-current="page"{% endif %}><span aria-hidden="true">≡</span>Transactions</a>
+      <a href="{% url 'transactions' %}" {% if route == 'transactions' or route == 'transaction_new' or route == 'transaction_edit' or route == 'transaction_from_source' or route == 'classification' or route == 'classification_new' or route == 'classification_edit' or route == 'reconciliation' or route == 'transaction_types' or route == 'transaction_type_new' or route == 'transaction_type_edit' or route == 'transaction_obligations' or route == 'transaction_delete' or route == 'transaction_merge_repayment' %}aria-current="page"{% endif %}><span aria-hidden="true">≡</span>Transactions</a>
       <a href="{% url 'budgets' %}" {% if route == 'budgets' or route == 'budget_new' or route == 'budget_edit' %}aria-current="page"{% endif %}><span aria-hidden="true">◫</span>Budgets &amp; reports</a>
       <a href="{% url 'debts' %}" {% if route == 'debts' or route == 'debt_detail' or route == 'debt_new' or route == 'debt_edit' or route == 'quote_new' or route == 'quote_edit' %}aria-current="page"{% endif %}><span aria-hidden="true">◷</span>Debt plans</a>
       <div class="nav-divider"></div>
       <a href="{% url 'accounts' %}" {% if route == 'accounts' or route == 'account_new' or route == 'account_edit' or route == 'account_delete' or route == 'promotions' or route == 'promotion_new' or route == 'promotion_edit' or route == 'statements' or route == 'statement_new' or route == 'statement_edit' %}aria-current="page"{% endif %}><span aria-hidden="true">▤</span>Accounts</a>
-      <a href="{% url 'definitions' %}" {% if route == 'definitions' or route == 'definition_new' or route == 'definition_edit' %}aria-current="page"{% endif %}><span aria-hidden="true">↻</span>Obligations</a>
-      <a href="{% url 'data_tools' %}" {% if route == 'data_tools' or route == 'import_review' or route == 'import_history' or route == 'statement_imports' or route == 'statement_import_review' or route == 'bank_connection' %}aria-current="page"{% endif %}><span aria-hidden="true">⇅</span>Import &amp; export</a>
+      <a href="{% url 'definitions' %}" {% if route == 'definitions' or route == 'definition_new' or route == 'definition_edit' or route == 'definition_payoff' %}aria-current="page"{% endif %}><span aria-hidden="true">↻</span>Obligations</a>
+      <a href="{% url 'data_tools' %}" {% if route == 'data_tools' or route == 'import_review' or route == 'import_history' or route == 'statement_imports' or route == 'statement_import_review' or route == 'bank_connection' or route == 'agents' or route == 'agent_new' or route == 'agent_edit' or route == 'agent_change' or route == 'statement_import_delete' or route == 'statement_original_delete' or route == 'workbook_original_delete' %}aria-current="page"{% endif %}><span aria-hidden="true">⇅</span>Import &amp; export</a>
       <a href="{% url 'setup_guide' %}" {% if route == 'setup_guide' or route == 'setup_step' %}aria-current="page"{% endif %}><span aria-hidden="true">✓</span>Setup guide</a>
       <div class="nav-footer">
         {% include 'ledger/theme_choice.html' %}

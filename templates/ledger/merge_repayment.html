@@ -1,11 +1,11 @@
-{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% extends 'ledger/base.html' %}{% load guidance ledger_display %}
 {% block title %}{{ title }} · Dueframe{% endblock %}
 {% block content %}
-<header class="page-head"><div><a class="back" href="{{ back_href }}">‹ Back</a><h1>{{ title }}</h1><p>{{ entry.description }} · {{ entry.posted_on|date:'M j, Y' }} · {{ entry.signed_cents|money }}</p></div></header>
+<header class="page-head"><div><a class="back" href="{{ back_href }}">‹ Back</a><h1>{{ title }} {% help_tip 'plan_merge' %}</h1><p>{{ entry.description }} · {{ entry.posted_on|date:'M j, Y' }} · {{ entry.signed_cents|money }}</p></div></header>
 <section class="panel data-card edit-form">
   <p>{% include 'ledger/transaction_accounts.html' %}</p>
   {% if candidates %}
-    <p>Choose the duplicate. Each option shows the merged direction and posted date.</p>
+    <p>Choose the duplicate. Each option shows the merged direction and posted date. Merging replaces both entries with one transaction.</p>
     <form method="post">
       {% csrf_token %}
       <div class="field"><label for="matching-entry">Matching transaction</label>

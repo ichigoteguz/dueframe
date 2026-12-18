@@ -1,8 +1,8 @@
-{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% extends 'ledger/base.html' %}{% load guidance ledger_display %}
 {% block title %}Reconcile records · Dueframe{% endblock %}
 {% block content %}
 <header class="page-head">
-  <div><a class="back" href="{{ back_href }}">‹ Transactions</a><h1>Reconcile records</h1><p>Add from a recorded deposit or posted payment, or link a match. Linking uses the source’s posted date.</p></div>
+  <div><a class="back" href="{{ back_href }}">‹ Transactions</a><h1>Reconcile records {% help_tip 'plan_reconcile' %}</h1><p>Add from a recorded deposit or posted payment, or link a match. Linking uses the source’s posted date.</p></div>
 </header>
 <section class="panel">
   <div class="panel-head">{% include 'ledger/report_month.html' %}</div>
@@ -35,7 +35,7 @@
     {% if obligation_link_page.has_next %}<a href="?month={{ current|date:'Y-m' }}{{ month_query }}&amp;link_page={{ obligation_link_page.next_page_number }}">Next ›</a>{% endif %}
   </nav>{% endif %}
   {% endif %}
-  <div class="panel-head"><h2>Unreconciled records</h2></div>
+  <div class="panel-head"><h2>Unreconciled records {% help_tip 'plan_unreconciled' %}</h2></div>
   <div class="payment-list">
   {% for source, candidates in rows %}
     <article class="payment-item">

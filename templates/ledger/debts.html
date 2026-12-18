@@ -1,8 +1,8 @@
-{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% extends 'ledger/base.html' %}{% load guidance ledger_display %}
 {% block title %}Debt plans · Dueframe{% endblock %}
 {% block content %}
 <header class="page-head">
-  <div><h1>Debt plans</h1><p>Explore payoff scenarios and track dated lender quotes.</p></div>
+  <div><h1>Debt plans {% help_tip 'plan_debts' %}</h1><p>Explore payoff scenarios and track dated lender quotes.</p></div>
   <a class="button primary" href="{% url 'debt_new' %}">Add debt plan</a>
 </header>
 <div class="card-grid">

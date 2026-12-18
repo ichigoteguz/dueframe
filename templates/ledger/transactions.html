@@ -1,9 +1,9 @@
-{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% extends 'ledger/base.html' %}{% load guidance ledger_display %}
 {% block title %}Transactions · Dueframe{% endblock %}
 {% block content %}
 {% with return_query=request.get_full_path|urlencode:'' %}
 <header class="page-head">
-  <div><h1>Transactions</h1><p>Track posted purchases, deposits, transfers, and repayments.</p></div>
+  <div><h1>Transactions {% help_tip 'plan_transactions' %}</h1><p>Track posted purchases, deposits, transfers, and repayments.</p></div>
   <div class="actions">
     <a class="button secondary" href="{% url 'transaction_types' %}?next={{ return_query }}">Transaction types</a>
     <a class="button secondary" href="{% url 'classification' %}?next={{ return_query }}">Categories &amp; rules</a>
@@ -11,6 +11,7 @@
     <a class="button primary" href="{% url 'transaction_new' %}?month={{ current|date:'Y-m' }}&amp;next={{ return_query }}">Add transaction</a>
   </div>
 </header>
+<div class="clara-workspace transaction-workspace">
 <section class="panel transactions-panel">
   <div class="panel-head">{% include 'ledger/report_month.html' %}</div>
   <form method="get" class="filters">
@@ -24,17 +25,18 @@
         <div class="actions"><button class="button primary compact" type="submit">Apply</button>{% if selected %}<a href="?month={{ current|date:'Y-m' }}">Clear types</a>{% endif %}</div>
       </div>
     </details>
+    {% help_tip 'plan_filter_types' %}
   </form>
   <div class="table-scroll">
     <table class="tracker">
-      <thead><tr><th scope="col">Description</th><th scope="col">Posted</th><th scope="col">Account</th><th scope="col">Type</th><th scope="col">Amount</th><th scope="col">Record</th></tr></thead>
+      <thead><tr><th scope="col">Description</th><th scope="col">Posted</th><th scope="col">Account</th><th scope="col">Type</th><th scope="col" class="amount">Amount</th><th scope="col">Record</th></tr></thead>
       <tbody>{% for entry in page %}
         <tr>
           <th scope="row"><a href="{% url 'transaction_edit' entry.pk %}?next={{ return_query }}">{{ entry.description }}</a></th>
           <td data-label="Posted">{{ entry.posted_on|date:'M j' }}</td>
           <td data-label="Account">{% include 'ledger/transaction_accounts.html' %}</td>
           <td data-label="Type">{{ entry.type_label }}{% if entry.category %}<small>{{ entry.category }}</small>{% endif %}</td>
-          <td data-label="Amount">{{ entry.signed_cents|money }}</td>
+          <td data-label="Amount"{% if entry.signed_cents > 0 %} class="positive"{% endif %}>{{ entry.signed_cents|money }}</td>
           <td data-label="Record">
             {% if entry.payment_id or entry.receipt_id or entry.obligation_links %}
               {% if entry.reconciliation_current %}<span class="status green">Reconciled</span>
@@ -51,7 +53,7 @@
             <small><a href="{% url 'transaction_delete' entry.pk %}?next={{ return_query }}">Delete transaction</a></small>
           </td>
         </tr>
-      {% empty %}<tr><td colspan="6" class="empty">No transactions match this month and type.</td></tr>{% endfor %}</tbody>
+      {% empty %}<tr><td colspan="6" class="empty">No transactions match this month and type. <a href="{% url 'import_history' %}">Check Import History</a></td></tr>{% endfor %}</tbody>
     </table>
   </div>
   {% if page.has_other_pages %}
@@ -62,5 +64,7 @@
   </nav>
   {% endif %}
 </section>
+{% include 'ledger/clara_scene.html' with scene='investigation' only %}
+</div>
 {% endwith %}
 {% endblock %}
