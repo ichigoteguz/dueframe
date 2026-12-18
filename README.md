@@ -2,6 +2,16 @@
 
 Dueframe is a private, self-hosted app for tracking bills, payment dates, and payment history. It runs in Docker Compose and opens in a browser from your home network or a configured home VPN.
 
+<p align="center">
+  <img src="ledger/static/ledger/clara/welcome.webp" width="184" alt="Clara, Dueframe’s bookkeeper, holding her green ledger in a lamplit library">
+</p>
+<p align="center">
+  <em>“Welcome back. I’ve marked your place. Shall we plan the month together?”</em> — Clara
+</p>
+<p align="center">
+  <a href="https://ichigoteguz.github.io/dueframe/">Open the demo</a> and choose <strong>Appearance → Clara’s Ledger</strong> to try her dark theme.
+</p>
+
 Developed with OpenAI Codex
 
 Track recurring bills, record payments, preview cash flow across paydays, and review transactions against budgets. Dueframe supports local PDF statement review and an optional read-only Plaid connection for account balances and posted transactions.
