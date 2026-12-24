@@ -30,6 +30,8 @@ Dueframe runs on your own Windows PC. You can use it there first and connect an 
 
 4. Use the **Dueframe** shortcut in the Start menu to open the wizard again. Choose **Open Dueframe** to return to the browser. Keep Docker Desktop running while you use Dueframe. Automatic backup ZIPs are in `%LOCALAPPDATA%\Dueframe\Managed\Backups`. Open that folder from File Explorer's address bar and keep a copy of important backups in a second private location.
 
+Dueframe remembers the sign-in on this browser for up to 30 days by default. Leave **Keep me signed in for 30 days on this device** checked on your own devices; uncheck it on shared devices to end the session when the browser closes. Sign out explicitly to revoke the session. Each browser needs its own sign-in, and restoring a backup requires signing in again. Existing users may need to sign in once after upgrading to enable remembered sign-in.
+
 ## Connect an Android phone
 
 1. Sign in on Windows. Connect your phone to the same home Wi-Fi as the PC. Avoid the guest network. On the PC, open **Start → Settings → Network & internet → Wi-Fi** or **Ethernet**, open the active connection’s properties, and choose **Private network** for a trusted home network. [Windows network profiles](https://support.microsoft.com/windows/make-a-wi-fi-network-public-or-private-in-windows-04601185-8d3e-a7ac-f003-7a0da607448d)
