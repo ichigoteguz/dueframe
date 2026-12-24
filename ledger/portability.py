@@ -23,7 +23,7 @@ from .models import (Account, Allocation, ArchivedTransactionKind, BalanceSnapsh
                      DebtPlan, Definition, DepositSavingsTransfer, EarlyPayoff, IncomeReceipt, IncomeSchedule, ImportBatch,
                      ImportBinding, ImportEntry, Institution, MonthlyBudget, Obligation, Payment, PayoffQuote,
                      Promotion, ResolvedImportPattern, Rule, SavingsTransferRule, SpendingCategory, StatementImport, StatementImportRow,
-                     TransactionEntry, TransactionPaymentLink, TransactionType)
+                     TransactionEntry, TransactionPaymentLink, TransactionType, Receivable, ReceivableRepayment)
 from .services import active_obligations, dollars, obligation_positions
 from .statement_imports import pdf_path
 from .workbook import MAX_UPLOAD, workbook_path
@@ -32,8 +32,8 @@ DATA_MODELS = (Institution, CustomAccountKind, Account, BankAccountMapping, Inco
                DepositSavingsTransfer, Definition, Rule, Promotion, Obligation, CardStatement, Payment, Allocation, EarlyPayoff,
                ImportBatch, ImportBinding, ImportEntry, SpendingCategory, TransactionType, ArchivedTransactionKind,
                ClassificationRule, ResolvedImportPattern, TransactionEntry, TransactionPaymentLink,
-               MonthlyBudget, BalanceSnapshot, DebtPlan, PayoffQuote, StatementImport, StatementImportRow)
-JSON_VERSION = 12
+               MonthlyBudget, BalanceSnapshot, DebtPlan, PayoffQuote, StatementImport, StatementImportRow, Receivable, ReceivableRepayment)
+JSON_VERSION = 13
 BACKUP_VERSION = 2
 
 

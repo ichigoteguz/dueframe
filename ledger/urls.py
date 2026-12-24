@@ -3,7 +3,7 @@ from django.urls import path, register_converter
 from django.views.generic import TemplateView
 
 from . import agent_mcp, agent_views, bank_views, planning_views, reminder_views, statement_views, transaction_type_views, views
-from . import payoff_views, update_views
+from . import payoff_views, update_views, receivable_views
 
 
 class DigestConverter:
@@ -82,6 +82,12 @@ urlpatterns = [
     path('debts/<int:pk>/edit/', planning_views.edit_debt, name='debt_edit'),
     path('debts/<int:debt_pk>/quotes/new/', planning_views.edit_quote, name='quote_new'),
     path('debts/<int:debt_pk>/quotes/<int:pk>/', planning_views.edit_quote, name='quote_edit'),
+    path('receivables/', receivable_views.receivables, name='receivables'),
+    path('receivables/new/', receivable_views.edit_receivable, name='receivable_new'),
+    path('receivables/<int:pk>/', receivable_views.receivable_detail, name='receivable_detail'),
+    path('receivables/<int:pk>/edit/', receivable_views.edit_receivable, name='receivable_edit'),
+    path('receivables/<int:debt_pk>/repayment/new/', receivable_views.edit_repayment, name='receivable_repayment_new'),
+    path('receivables/<int:debt_pk>/repayment/<int:pk>/edit/', receivable_views.edit_repayment, name='receivable_repayment_edit'),
     path('data/', views.data_tools, name='data_tools'),
     path('data/history/', statement_views.import_history, name='import_history'),
     path('data/bank/refresh/', bank_views.queue_bank_refresh, name='bank_refresh'),

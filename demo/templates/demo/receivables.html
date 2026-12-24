@@ -1,0 +1,15 @@
+{% extends 'demo/base.html' %}{% load ledger_display %}
+{% block introduction %}<p>Fictional amounts owed to the owner, separate from bank balances and liabilities.</p>{% endblock %}
+{% block content %}
+<section class="panel"><dl class="account-stats"><div><dt>Total outstanding</dt><dd>{{ outstanding|money }}</dd></div><div><dt>Total repaid</dt><dd>{{ repaid|money }}</dd></div></dl></section>
+<div class="dashboard-grid">
+{% for debt in debts %}
+<section class="panel data-card"><h2>{{ debt.debtor }}</h2><p>{{ debt.description }} · {{ debt.status }}</p>
+<dl class="account-stats"><div><dt>Original amount</dt><dd>{{ debt.principal_cents|money }}</dd></div><div><dt>Repaid</dt><dd>{{ debt.repaid_cents|money }}</dd></div><div><dt>Outstanding</dt><dd>{{ debt.outstanding_cents|money }}</dd></div>{% if debt.due_on %}<div><dt>Due</dt><dd>{{ debt.due_on|date:'M j, Y' }}</dd></div>{% endif %}</dl>
+<h3>Example repayments</h3>
+{% for payment in debt.repayments.all %}<p>{{ payment.received_on|date:'M j, Y' }} · {{ payment.amount_cents|money }}{% if payment.voided %} · Voided{% endif %}</p>{% empty %}<p>None recorded.</p>{% endfor %}
+</section>
+{% endfor %}
+</div>
+<p class="quiet">Editing debts and recording payments are available in the self-hosted app only.</p>
+{% endblock %}

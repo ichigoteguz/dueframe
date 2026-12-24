@@ -1,0 +1,24 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}{{ debt.debtor }} · Money owed to you{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div><a class="back" href="{% url 'receivables' %}">‹ Money owed to you</a><h1>{{ debt.debtor }}</h1><p>{{ debt.description }}{% if debt.description %} · {% endif %}{{ debt.status }}</p></div>
+  <div class="actions"><a class="button secondary" href="{% url 'receivable_edit' debt.pk %}">Edit receivable</a>{% if debt.outstanding_cents %}<a class="button primary" href="{% url 'receivable_repayment_new' debt.pk %}">Record repayment</a>{% endif %}</div>
+</header>
+<section class="panel">
+  <dl class="account-stats">
+    <div><dt>Original amount</dt><dd>{{ debt.principal_cents|money }}</dd></div>
+    <div><dt>Repaid</dt><dd>{{ debt.repaid_cents|money }}</dd></div>
+    <div><dt>Outstanding</dt><dd>{{ debt.outstanding_cents|money }}</dd></div>
+    <div><dt>Opened</dt><dd>{{ debt.opened_on|date:'M j, Y' }}</dd></div>
+    {% if debt.due_on %}<div><dt>Due</dt><dd>{{ debt.due_on|date:'M j, Y' }}</dd></div>{% endif %}
+  </dl>
+  {% if debt.notes %}<p>{{ debt.notes|linebreaksbr }}</p>{% endif %}
+</section>
+<section class="panel"><div class="panel-head"><h2>Repayment history</h2></div>
+{% for payment in repayments %}
+  <div class="account-stats"><div><strong>{{ payment.amount_cents|money }}</strong> · {{ payment.received_on|date:'M j, Y' }}{% if payment.voided %} · Voided{% endif %}<p>{{ payment.notes|linebreaksbr }}</p></div><div><a href="{% url 'receivable_repayment_edit' debt.pk payment.pk %}">Edit / correct</a></div></div>
+{% empty %}<p class="empty">No repayments recorded.</p>{% endfor %}
+<p class="quiet">Recording a repayment only reduces this receivable. Record or import actual bank transactions separately.</p>
+</section>
+{% endblock %}

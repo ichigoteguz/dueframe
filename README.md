@@ -73,9 +73,13 @@ Use **Appearance** in the sidebar or sign-in screen to select System, Light, Dar
 
 Clara’s Ledger stays dark and uses forest green, cream, and brass. Clara welcomes you at sign-in, with a compact portrait on phones. On Overview, Monthly tracker, Transactions, and Budgets & reports, her illustration appears when there’s room beside the records. The public demo includes those four scenes and opens directly on Overview.
 
+### Money owed to you
+
+Use **Money owed to you** to track personal loans or other receivables. Enter the borrower, original amount and opening date, with an optional due date and notes. Record actual repayments, or edit and void mistakes to preserve history. Dueframe computes the remaining amount and keeps this section separate from liabilities, income, bank balances and forecasts. Receivables and repayments are included in JSON exports and database backups.
+
 ### GitHub Pages demo
 
-The Pages demo is a read-only workspace with two months of fictional records. Browse the tracker, calendar, payment history, forecasts, accounts, transactions, and budgets without signing in. **Import & export** explains the self-hosted import workflows and their test coverage. The demo build creates its own temporary database and publishes static pages and assets. [Open the public Dueframe demo](https://ichigoteguz.github.io/dueframe/)
+The Pages demo is a read-only workspace with two months of fictional records. Browse the tracker, calendar, payment history, forecasts, accounts, transactions, budgets, and money owed to you without signing in. **Import & export** explains the self-hosted import workflows and their test coverage. The demo build creates its own temporary database and publishes static pages and assets. [Open the public Dueframe demo](https://ichigoteguz.github.io/dueframe/)
 
 With the development dependencies installed, build into a new directory and preview the site under `/dueframe/`:
 

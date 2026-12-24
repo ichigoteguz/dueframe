@@ -1,0 +1,23 @@
+{% extends 'ledger/base.html' %}{% load ledger_display %}
+{% block title %}Money owed to you · Dueframe{% endblock %}
+{% block content %}
+<header class="page-head">
+  <div><h1>Money owed to you</h1><p>Track personal loans and other amounts people owe you, separately from your own debts.</p></div>
+  <a class="button primary" href="{% url 'receivable_new' %}">Add receivable</a>
+</header>
+<section class="panel"><dl class="account-stats"><div><dt>Total outstanding</dt><dd>{{ outstanding|money }}</dd></div><div><dt>Total repaid</dt><dd>{{ repaid|money }}</dd></div></dl><p class="quiet">These amounts are not included in cash, income or debt forecasts.</p></section>
+<div class="card-grid">
+  {% for debt in debts %}
+  <article class="panel data-card">
+    <div class="card-title"><h2><a href="{% url 'receivable_detail' debt.pk %}">{{ debt.debtor }}</a></h2></div>
+    <p>{{ debt.description }}{% if debt.description %} · {% endif %}{{ debt.status }}</p>
+    <dl class="account-stats">
+      <div><dt>Original amount</dt><dd>{{ debt.principal_cents|money }}</dd></div>
+      <div><dt>Repaid</dt><dd>{{ debt.repaid_cents|money }}</dd></div>
+      <div><dt>Outstanding</dt><dd>{{ debt.outstanding_cents|money }}</dd></div>
+      {% if debt.due_on %}<div><dt>Due</dt><dd>{{ debt.due_on|date:'M j, Y' }}</dd></div>{% endif %}
+    </dl>
+  </article>
+  {% empty %}<p class="empty standalone">No receivables yet. Add an amount owed to you to start tracking repayments.</p>{% endfor %}
+</div>
+{% endblock %}

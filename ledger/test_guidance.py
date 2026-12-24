@@ -10,7 +10,7 @@ from django.urls import resolve, reverse
 from django.utils.html import escape
 
 from .form_help import FORM_HELP
-from .models import Account, AccountKind, DebtKind, DebtPlan, IncomeSchedule
+from .models import Account, AccountKind, DebtKind, DebtPlan, IncomeSchedule, Receivable
 from .setup_guidance import GUIDE, WORKBOOK
 from .setup_review import REVIEW_STEPS
 from .templatetags.guidance import ILLUSTRATIONS, TOPICS, field_topic, form_topic, help_tip
@@ -105,8 +105,9 @@ class GuidancePageTests(TestCase):
         card = Account.objects.create(name='Example card', kind=AccountKind.CREDIT)
         income = IncomeSchedule.objects.create(name='Paycheck', account=checking, first_on=date(2026, 6, 5))
         debt = DebtPlan.objects.create(account=card, kind=DebtKind.REVOLVING)
+        receivable = Receivable.objects.create(debtor='Fictional borrower', principal_cents=1000)
         pages = [
-            ('account_new',), ('definition_new',), ('obligation_new',), ('promotion_new', card.pk),
+            ('receivable_new',), ('receivable_repayment_new', receivable.pk), ('account_new',), ('definition_new',), ('obligation_new',), ('promotion_new', card.pk),
             ('statement_new', card.pk), ('income_new',), ('income_receive', income.pk, income.first_on.isoformat()),
             ('savings_transfer_new',), ('transaction_new',), ('transaction_type_new',), ('classification_new', 'rule'),
             ('classification_new', 'category'), ('budget_new',), ('debt_new',), ('quote_new', debt.pk), ('agent_new',),
