@@ -690,7 +690,7 @@ h1 .help-trigger svg { width: 23px; height: 23px; }
 .clara-signature { color: var(--brass); white-space: nowrap; }
 [data-appearance='clara'] .sign-in .form-stack { gap: 1.15rem; }
 [data-appearance='clara'] .sign-in .form-stack label { font-size: .95rem; font-weight: 550; }
-[data-appearance='clara'] .sign-in .form-stack input {
+[data-appearance='clara'] .sign-in .form-stack input:not([type=checkbox]) {
   min-height: 46px;
   background: #0d211e;
   margin-top: .4rem;

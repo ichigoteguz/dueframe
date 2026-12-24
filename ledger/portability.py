@@ -152,6 +152,13 @@ def archive_sources(db):
     return sources
 
 
+def clear_browser_sessions(db):
+    # Only call this on an offline backup snapshot, never the live session store.
+    if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='django_session'").fetchone():
+        db.execute('PRAGMA secure_delete = ON')
+        db.execute('DELETE FROM django_session')
+
+
 def create_backup():
     source = database_path()
     if not source.is_file():
@@ -163,6 +170,8 @@ def create_backup():
         snapshot = Path(work) / 'dueframe.sqlite3'
         with closing(sqlite3.connect(source)) as original, closing(sqlite3.connect(snapshot)) as backup:
             original.backup(backup)
+            clear_browser_sessions(backup)
+            backup.commit()
             sources = archive_sources(backup)
         pending = Path(work) / 'pending.zip'
         with zipfile.ZipFile(pending, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
@@ -209,6 +218,7 @@ def restore_backup(path):
                     if name not in sources or hashlib.sha256(target.read_bytes()).hexdigest() != sources[name][0]:
                         raise ValidationError('An archived source file failed its integrity check.')
                 with closing(sqlite3.connect(snapshot)) as restored:
+                    clear_browser_sessions(restored)
                     if restored.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ledger_agentgrant'").fetchone():
                         restored.execute('UPDATE ledger_agentgrant SET revoked_at = ? WHERE revoked_at IS NULL',
                                          (timezone.now().isoformat(sep=' '),))
