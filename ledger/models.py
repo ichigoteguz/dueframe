@@ -983,3 +983,69 @@ class BankRefresh(models.Model):
         ordering = ['-pk']
         constraints = [models.UniqueConstraint(fields=['mode'], condition=Q(completed_at__isnull=True),
                                               name='one_pending_refresh_per_bank_mode')]
+
+
+class Receivable(models.Model):
+    """A manually tracked amount owed to the owner, never a liability or bank balance."""
+    debtor = models.CharField(max_length=120)
+    description = models.CharField(max_length=200, blank=True)
+    principal_cents = models.PositiveBigIntegerField(validators=[MinValueValidator(1)])
+    opened_on = models.DateField(default=timezone.localdate)
+    due_on = models.DateField(null=True, blank=True)
+    notes = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ['debtor', 'pk']
+        constraints = [models.CheckConstraint(condition=Q(principal_cents__gt=0), name='receivable_positive_principal')]
+
+    @property
+    def repaid_cents(self):
+        if not self.pk:
+            return 0
+        return self.repayments.filter(voided=False).aggregate(total=models.Sum('amount_cents'))['total'] or 0
+
+    @property
+    def outstanding_cents(self):
+        return self.principal_cents - self.repaid_cents
+
+    @property
+    def status(self):
+        if self.outstanding_cents == 0:
+            return 'Paid in full'
+        if self.due_on and self.due_on < timezone.localdate():
+            return 'Overdue'
+        return 'Partially repaid' if self.repaid_cents else 'Outstanding'
+
+    def clean(self):
+        if self.principal_cents is not None and self.principal_cents < self.repaid_cents:
+            raise ValidationError('Principal cannot be less than the amount already repaid.')
+        if self.due_on and self.opened_on and self.due_on < self.opened_on:
+            raise ValidationError({'due_on': 'Due date must be on or after the opening date.'})
+        if self.pk and self.opened_on and self.repayments.filter(received_on__lt=self.opened_on, voided=False).exists():
+            raise ValidationError({'opened_on': 'Opening date cannot follow an active repayment.'})
+
+    def __str__(self):
+        return self.debtor
+
+
+class ReceivableRepayment(models.Model):
+    receivable = models.ForeignKey(Receivable, on_delete=models.PROTECT, related_name='repayments')
+    amount_cents = models.PositiveBigIntegerField(validators=[MinValueValidator(1)])
+    received_on = models.DateField(default=timezone.localdate)
+    notes = models.TextField(blank=True)
+    voided = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ['-received_on', '-pk']
+        constraints = [models.CheckConstraint(condition=Q(amount_cents__gt=0), name='receivable_positive_repayment')]
+
+    def clean(self):
+        if not self.receivable_id or not self.received_on or self.amount_cents is None:
+            return
+        if self.voided:
+            return
+        if self.received_on < self.receivable.opened_on or self.received_on > timezone.localdate():
+            raise ValidationError({'received_on': 'Enter a date between opening and today.'})
+        other = self.receivable.repayments.filter(voided=False).exclude(pk=self.pk).aggregate(total=models.Sum('amount_cents'))['total'] or 0
+        if other + self.amount_cents > self.receivable.principal_cents:
+            raise ValidationError('Repayment exceeds the remaining principal.')

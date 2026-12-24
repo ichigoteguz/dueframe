@@ -123,6 +123,16 @@ FORM_HELP = {
         'Scheduled payments are tracked separately.',
         (('classification', 'Manage categories'), ('transactions', 'Check posted transactions')),
     ),
+    'ReceivableForm': (
+        'Money owed to you',
+        'Track an original amount owed and repayments separately from your bank balance and liabilities.',
+        (),
+    ),
+    'RepaymentForm': (
+        'Record a repayment',
+        'Record money received; edit or void mistaken entries. Only active repayments reduce the remaining amount.',
+        (),
+    ),
     'DebtPlanForm': (
         'Choosing a debt type',
         'Use revolving for a card or conventional for a loan that accrues interest on its remaining balance. '
