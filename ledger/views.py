@@ -286,7 +286,9 @@ def refresh_account_schedules(account, current):
 def edit_account(request, pk=None):
     account = get_object_or_404(Account.objects.available(), pk=pk) if pk else Account()
     reviewing = pk and request.GET.get('review') == 'accounts'
-    form = AccountForm(request.POST if request.method == 'POST' else None, instance=account)
+    inline = not pk and request.method == 'POST' and request.headers.get('Accept') == 'application/json'
+    form = AccountForm(request.POST if request.method == 'POST' else None, instance=account,
+                       prefix='new-account' if inline else None)
     if request.method == 'POST' and form.is_valid():
         item = form.save(commit=False)
         current = month_of(timezone.localdate())
@@ -303,11 +305,21 @@ def edit_account(request, pk=None):
         if reviewing:
             ImportBinding.objects.filter(account=item).update(account_reviewed=True)
         refresh_account_schedules(item, current)
+        if inline:
+            fresh = AccountForm(prefix='new-account')
+            return JsonResponse({
+                'value': str(item.pk), 'label': str(item),
+                'institutions': [(str(value), str(label)) for value, label in fresh.fields['institution'].choices],
+                'kinds': [(str(value), str(label)) for value, label in fresh.fields['kind'].choices],
+            }, status=201)
         messages.success(request, 'Account saved.')
         if reviewing:
             return redirect('setup_step', step='accounts')
         return redirect(return_location(request, reverse('accounts') if item.active else
                                         reverse('accounts', query={'status': 'inactive'})))
+    if inline:
+        return JsonResponse({'errors': {name: [str(error) for error in errors]
+                                        for name, errors in form.errors.items()}}, status=400)
     return render(request, 'ledger/form.html', {
         'form': form, 'title': 'Review imported account' if reviewing else ('Edit account' if pk else 'New account'),
         'back': 'accounts', 'back_href': None if reviewing else return_location(request),
@@ -483,6 +495,7 @@ def edit_definition(request, pk=None):
     payoff_action = payoff_rule and (payoff or payoff_rule.account.kind in PAYOFF_ACCOUNT_KINDS)
     return render(request, 'ledger/form.html', {
         'form': form, 'title': 'Review imported schedule' if reviewing else ('Edit recurring obligation' if pk else 'New recurring obligation'),
+        'inline_account_form': AccountForm(prefix='new-account') if not pk else None,
         'back': 'definitions', 'source_review': review, 'setup_step': 'schedules' if reviewing else None,
         'early_payoff_href': reverse('definition_payoff', args=[pk], query={'next': request.get_full_path()}) if payoff_action else '',
         'has_early_payoff': payoff,
@@ -522,6 +535,7 @@ def edit_obligation(request, pk=None):
                 return_location(request, tracker_url(item.billing_month)))
     payoff_action = pk and not reviewing and not item.not_applicable and (payoff_on or item.account.kind in PAYOFF_ACCOUNT_KINDS)
     return render(request, 'ledger/form.html', {'form': form, 'title': 'Edit obligation' if pk else 'Add one-time obligation',
+                                               'inline_account_form': AccountForm(prefix='new-account') if not pk else None,
                                                'early_payoff_href': reverse('obligation_payoff', args=[pk], query={'next': request.get_full_path()}) if payoff_action else '',
                                                'has_early_payoff': bool(payoff_on),
                                                'back': 'tracker', 'item': item if pk else None,

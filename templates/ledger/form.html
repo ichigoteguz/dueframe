@@ -15,6 +15,9 @@
       <div class="field">
         {% with topic=field|field_topic %}{% if topic %}{% help_tip topic %}{% endif %}{% endwith %}
         {{ field.as_field_group }}
+        {% if inline_account_form and field.name == 'account' or inline_account_form and field.name == 'funding' %}
+          <button class="button secondary" type="button" data-add-account="{{ field.id_for_label }}" aria-label="New {{ field.label|lower }}" hidden>+ New account</button>
+        {% endif %}
       </div>
     {% endfor %}
   </div>
@@ -34,5 +37,6 @@
   {% endif %}
   <div class="actions"><button class="button primary" type="submit">{{ save_label|default:'Save' }}</button><a class="button secondary" href="{% if back_href %}{{ back_href }}{% elif setup_step %}{% url 'setup_step' setup_step %}{% elif item %}{% url back %}?month={{ item.billing_month|date:'Y-m' }}{% else %}{% url back %}{% endif %}">Cancel</a></div>
 </form>
+{% if inline_account_form %}{% include 'ledger/inline_account_dialog.html' %}{% endif %}
 {% if type_form %}{% include 'ledger/transaction_type_dialog.html' %}{% endif %}
 {% endblock %}
