@@ -1,0 +1,12 @@
+<dialog class="panel data-card type-dialog" data-inline-account-dialog aria-labelledby="inline-account-title">
+  <form method="post" action="{% url 'account_new' %}" class="form-stack">
+    {% csrf_token %}
+    <h2 id="inline-account-title">New account</h2>
+    <p>Create a real account without losing this obligation. Saving it here adds it to Accounts immediately, even if you later cancel the obligation.</p>
+    <p data-inline-account-errors role="alert" hidden></p>
+    {% for field in inline_account_form %}
+      <div class="field">{{ field.as_field_group }}</div>
+    {% endfor %}
+    <div class="actions"><button class="button primary" type="submit">Save account</button><button class="button secondary" type="button" data-account-cancel>Cancel</button></div>
+  </form>
+</dialog>

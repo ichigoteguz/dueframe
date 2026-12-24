@@ -95,6 +95,8 @@ Open **Setup guide** to finish reviewing imported accounts, draft schedules, unv
 
 In **Accounts**, select **Kind → Add a new kind…**, give it a name, and choose the existing account type whose fields it should use. Saving adds the new kind to the menu for other accounts.
 
+When adding a new recurring or one-time obligation, use **+ New account** beside the destination or funding account. The account form opens without discarding your unsaved obligation, uses the same fields as **Accounts → Add account**, and selects the newly saved account. Accounts saved this way are real entries (not placeholders) and stay in Accounts if you later cancel the obligation.
+
 In **Obligations**, a recurring schedule can run monthly, weekly, or every two weeks. For weekly or every-two-weeks schedules, enter the first due date and the amount for each occurrence. Each due date has its own tracker entry. An optional final billing month includes any remaining dates in that month.
 
 In **Monthly tracker** and **Calendar**, choose a **Destination account** and select **Apply** to see the obligations payable to that account. Tracker totals reflect the filtered obligations. The account selection stays in place as you move between periods, including between Calendar's Month and Week views.

@@ -292,6 +292,72 @@ if (typeDialog && typeof typeDialog.showModal === 'function') {
   });
 }
 
+const inlineAccountDialog = document.querySelector('[data-inline-account-dialog]');
+if (inlineAccountDialog && typeof inlineAccountDialog.showModal === 'function') {
+  const form = inlineAccountDialog.querySelector('form');
+  const errors = form.querySelector('[data-inline-account-errors]');
+  const cancel = form.querySelector('[data-account-cancel]');
+  const save = form.querySelector('button[type="submit"]');
+  const kind = form.elements['new-account-kind'];
+  const defaultKind = kind.value;
+  const buttons = [...document.querySelectorAll('[data-add-account]')];
+  const selects = buttons.map(button => document.getElementById(button.dataset.addAccount));
+  let target;
+
+  for (const button of buttons) {
+    button.hidden = false;
+    button.addEventListener('click', () => {
+      target = document.getElementById(button.dataset.addAccount);
+      form.reset();
+      kind.dispatchEvent(new Event('change'));
+      errors.hidden = true;
+      inlineAccountDialog.showModal();
+    });
+  }
+  cancel.addEventListener('click', () => inlineAccountDialog.close());
+  inlineAccountDialog.addEventListener('cancel', event => {
+    if (save.disabled) event.preventDefault();
+  });
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    if (save.disabled) return;
+    errors.hidden = true;
+    save.disabled = cancel.disabled = true;
+    try {
+      const response = await fetch(form.action, {
+        method: 'POST', headers: {Accept: 'application/json'}, body: new FormData(form),
+      });
+      const payload = await response.json();
+      if (!response.ok) {
+        const problems = Object.entries(payload.errors || {}).map(([field, messages]) =>
+          (field === '__all__' ? '' : (form.elements['new-account-' + field]?.labels?.[0]?.textContent || field) + ': ')
+          + messages.join(' '));
+        throw new Error(problems.join(' ') || 'Unable to save the account.');
+      }
+      if (!payload.value || !payload.label) throw new Error('Account save could not be verified.');
+      for (const select of [...selects, form.elements['new-account-default_funding']]) {
+        if (![...select.options].some(option => option.value === payload.value)) {
+          const option = new Option(payload.label, payload.value);
+          const next = [...select.options].find(option => option.value && option.text.localeCompare(payload.label) > 0);
+          select.add(option, next || null);
+        }
+      }
+      const institution = form.elements['new-account-institution'];
+      institution.replaceChildren(...payload.institutions.map(([value, label]) => new Option(label, value)));
+      kind.replaceChildren(...payload.kinds.map(([value, label]) => new Option(label, value, value === defaultKind)));
+      target.value = payload.value;
+      target.dispatchEvent(new Event('change', {bubbles: true}));
+      inlineAccountDialog.close();
+      target.focus();
+    } catch (error) {
+      errors.textContent = error instanceof SyntaxError ? 'Unable to verify the save. Check Accounts before retrying.' : error.message;
+      errors.hidden = false;
+    } finally {
+      save.disabled = cancel.disabled = false;
+    }
+  });
+}
+
 if (document.querySelector('[data-bank-refresh-pending]')) {
   window.setTimeout(() => window.location.reload(), 5000);
 }
