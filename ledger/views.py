@@ -6,6 +6,7 @@ from django.contrib import messages
 from django import forms
 from django.conf import settings
 from django.contrib.auth.decorators import login_required
+from django.contrib.auth.forms import AuthenticationForm
 from django.contrib.auth.views import LoginView
 from django.core.cache import cache
 from django.core.exceptions import ValidationError
@@ -44,9 +45,26 @@ from .workbook import MAX_UPLOAD, load_workbook_snapshot, workbook_path
 PAYMENT_TOTAL_LABELS = [(kind, label) for kind, (_, label) in PAYMENT_EVENT_FIELDS.items()]
 
 
+class OwnerAuthenticationForm(AuthenticationForm):
+    remember_device = forms.BooleanField(
+        required=False, initial=True, label='Keep me signed in for 30 days on this device',
+        help_text='Uncheck on shared devices to end the session when you close the browser.',
+    )
+
+
 class OwnerLoginView(LoginView):
     template_name = 'ledger/login.html'
+    authentication_form = OwnerAuthenticationForm
     redirect_authenticated_user = True
+
+    def form_valid(self, form):
+        response = super().form_valid(form)
+        if form.cleaned_data['remember_device']:
+            # Absolute, bounded expiry; a normal request cannot extend the remembered login.
+            self.request.session.set_expiry(timezone.now() + timedelta(days=30))
+        else:
+            self.request.session.set_expiry(0)
+        return response
 
     def post(self, request, *args, **kwargs):
         address = request.META.get('REMOTE_ADDR', 'local')
