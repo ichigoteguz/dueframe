@@ -12,6 +12,8 @@ from django.db.models.functions import Lower
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from .receivable_schedule import CADENCES, planned_installments, schedule_projection
+
 
 class AccountKind(models.TextChoices):
     CHECKING = 'checking', 'Checking'
@@ -1067,6 +1069,10 @@ class Receivable(models.Model):
     source_transaction = models.OneToOneField(TransactionEntry, on_delete=models.PROTECT, null=True, blank=True,
                                              related_name='originated_receivable')
     debtor_needs_review = models.BooleanField(default=False)
+    repayment_frequency = models.CharField(max_length=12, choices=CADENCES, blank=True, default='')
+    repayment_first_on = models.DateField(null=True, blank=True)
+    repayment_installment_cents = models.PositiveBigIntegerField(null=True, blank=True, validators=[MinValueValidator(1)])
+    repayment_credit_cents = models.PositiveBigIntegerField(default=0)
 
     class Meta:
         ordering = ['debtor', 'pk']
@@ -1083,14 +1089,29 @@ class Receivable(models.Model):
         return self.principal_cents - self.repaid_cents
 
     @property
+    def repayment_plan(self):
+        return schedule_projection(self)
+
+    @property
     def status(self):
-        if self.outstanding_cents == 0:
+        paid = self.repaid_cents
+        if self.principal_cents == paid:
             return 'Paid in full'
         if self.due_on and self.due_on < timezone.localdate():
             return 'Overdue'
-        return 'Partially repaid' if self.repaid_cents else 'Outstanding'
+        plan = schedule_projection(self, paid=paid)
+        if plan and (plan['overdue_cents'] or plan['credit_shortfall']):
+            return 'Overdue'
+        return 'Partially repaid' if paid else 'Outstanding'
 
     def clean(self):
+        if self.repayment_frequency:
+            if self.repayment_first_on and self.opened_on and self.repayment_first_on < self.opened_on:
+                raise ValidationError('First scheduled repayment must be on or after the opening date.')
+            planned_installments(self.principal_cents, self.repayment_credit_cents,
+                                 self.repayment_installment_cents, self.repayment_first_on, self.repayment_frequency)
+        elif self.repayment_first_on or self.repayment_installment_cents or self.repayment_credit_cents:
+            raise ValidationError('Clear all repayment schedule fields when no schedule is selected.')
         if self.source_transaction_id:
             source = self.source_transaction
             if (not source.is_outgoing_loan or source.payment_id or source.receipt_id or source.counterparty_id

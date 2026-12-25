@@ -2,13 +2,17 @@ from django import forms
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.db import transaction
+from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_http_methods, require_safe
 
 from .forms import MoneyFormMixin, currency, day_input
 from .models import Receivable, ReceivableRepayment, TransactionEntry
 from .navigation import return_location
+from .receivable_schedule import CADENCES, planned_installments
+from .services import dollars
 from django.views.decorators.http import require_POST
 
 
@@ -20,6 +24,51 @@ class ReceivableForm(MoneyFormMixin, forms.ModelForm):
         model = Receivable
         fields = ('debtor', 'description', 'principal', 'opened_on', 'due_on', 'notes')
         widgets = {'opened_on': day_input(), 'due_on': day_input()}
+
+
+class ReceivableScheduleForm(forms.Form):
+    frequency = forms.ChoiceField(choices=[('', 'No schedule'), *CADENCES], required=False,
+                                  label='Repayment frequency')
+    first_on = forms.DateField(widget=day_input(), required=False, label='First installment due')
+    installment = currency('Expected installment (USD)', minimum='0.01')
+    basis = forms.ChoiceField(choices=[('original', 'Plan the original principal'),
+                                      ('remaining', 'Plan only the outstanding balance')],
+                              label='Schedule basis', required=False,
+                              help_text='Existing actual repayments are retained. A smaller final installment is calculated automatically.')
+
+    def __init__(self, *args, debt, **kwargs):
+        self.debt = debt
+        super().__init__(*args, **kwargs)
+        if debt.repayment_frequency:
+            self.fields['basis'].choices = [('keep', 'Keep the existing schedule basis'), *self.fields['basis'].choices]
+        self.initial.update(frequency=debt.repayment_frequency,
+                            first_on=debt.repayment_first_on or max(timezone.localdate(), debt.opened_on),
+                            installment=dollars(debt.repayment_installment_cents),
+                            basis='keep' if debt.repayment_frequency else 'remaining' if debt.repaid_cents else 'original')
+
+    def clean(self):
+        data = super().clean()
+        cadence = data.get('frequency')
+        if not cadence:
+            data.update(first_on=None, installment_cents=None, credit=0)
+            return data
+        if not data.get('first_on'):
+            self.add_error('first_on', 'Choose the first installment due date.')
+        elif data['first_on'] < self.debt.opened_on:
+            self.add_error('first_on', 'Choose a date on or after the receivable opening date.')
+        if data.get('installment') is None:
+            self.add_error('installment', 'Enter an installment amount.')
+        basis = data.get('basis')
+        if not basis:
+            self.add_error('basis', 'Choose how to handle existing repayments.')
+        if self.errors:
+            return data
+        data['credit'] = (self.debt.repayment_credit_cents if basis == 'keep' else
+                          self.debt.repaid_cents if basis == 'remaining' else 0)
+        data['installment_cents'] = int(data['installment'] * 100)
+        planned_installments(self.debt.principal_cents, data['credit'], data['installment_cents'],
+                             data['first_on'], cadence)
+        return data
 
 
 class RepaymentForm(MoneyFormMixin, forms.ModelForm):
@@ -52,7 +101,35 @@ def receivables(request):
 @require_safe
 def receivable_detail(request, pk):
     debt = get_object_or_404(Receivable, pk=pk)
-    return render(request, 'ledger/receivable_detail.html', {'debt': debt, 'repayments': debt.repayments.all()})
+    return render(request, 'ledger/receivable_detail.html', {'debt': debt, 'repayments': debt.repayments.all(),
+                                                              'plan': debt.repayment_plan})
+
+
+@login_required
+@require_http_methods(['GET', 'POST'])
+@transaction.atomic
+def edit_receivable_schedule(request, pk):
+    debt = get_object_or_404(Receivable.objects.select_for_update(), pk=pk)
+    form = ReceivableScheduleForm(request.POST if request.method == 'POST' else None, debt=debt)
+    if request.method == 'POST' and form.is_valid():
+        data = form.cleaned_data
+        debt.repayment_frequency = data['frequency']
+        debt.repayment_first_on = data['first_on']
+        debt.repayment_installment_cents = data['installment_cents']
+        debt.repayment_credit_cents = data['credit']
+        try:
+            debt.full_clean()
+        except ValidationError as error:
+            form.add_error(None, ValidationError(error.messages))
+        else:
+            debt.save(update_fields=['repayment_frequency', 'repayment_first_on',
+                                     'repayment_installment_cents', 'repayment_credit_cents'])
+            messages.success(request, 'Repayment schedule saved.' if debt.repayment_frequency else 'Repayment schedule removed. Actual repayments were retained.')
+            return redirect('receivable_detail', pk=debt.pk)
+    return render(request, 'ledger/form.html', {
+        'form': form, 'title': 'Repayment schedule', 'back_href': reverse('receivable_detail', args=[debt.pk]),
+        'instruction': 'Plan expected repayments for this receivable. Actual payments count toward installments oldest first. Choose No schedule to remove the plan without changing any actual repayments.',
+    })
 
 
 @login_required

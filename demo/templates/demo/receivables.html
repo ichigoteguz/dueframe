@@ -6,6 +6,15 @@
 {% for debt in debts %}
 <section class="panel data-card"><h2>{{ debt.debtor }}</h2><p>{{ debt.description }} · {{ debt.status }}</p>
 <dl class="account-stats"><div><dt>Original amount</dt><dd>{{ debt.principal_cents|money }}</dd></div><div><dt>Repaid</dt><dd>{{ debt.repaid_cents|money }}</dd></div><div><dt>Outstanding</dt><dd>{{ debt.outstanding_cents|money }}</dd></div>{% if debt.due_on %}<div><dt>Due</dt><dd>{{ debt.due_on|date:'M j, Y' }}</dd></div>{% endif %}</dl>
+{% with plan=debt.repayment_plan %}{% if plan %}
+<h3>Repayment schedule</h3>
+<dl class="account-stats"><div><dt>Frequency</dt><dd>{{ debt.get_repayment_frequency_display }}</dd></div>
+{% if plan.next_installment %}<div><dt>Next unpaid installment</dt><dd>{{ plan.next_installment.remaining|money }} · {{ plan.next_installment.due_on|date:'M j, Y' }}</dd></div>{% endif %}
+{% if plan.overdue_cents %}<div><dt>Overdue installments</dt><dd class="status amber">{{ plan.overdue_cents|money }}</dd></div>{% endif %}</dl>
+<div class="table-scroll"><table><thead><tr><th scope="col">Due date</th><th scope="col">Expected</th><th scope="col">Applied</th><th scope="col">Remaining</th><th scope="col">Status</th></tr></thead><tbody>
+{% for row in plan.rows %}<tr><td>{{ row.due_on|date:'M j, Y' }}</td><td>{{ row.expected|money }}</td><td>{{ row.applied|money }}</td><td>{{ row.remaining|money }}</td><td>{{ row.status }}</td></tr>{% endfor %}</tbody></table></div>
+<p class="quiet">Actual repayments are applied oldest first; the schedule is not a bank transaction.</p>
+{% endif %}{% endwith %}
 <h3>Example repayments</h3>
 {% for payment in debt.repayments.all %}<p>{{ payment.received_on|date:'M j, Y' }} · {{ payment.amount_cents|money }}{% if payment.voided %} · Voided{% endif %}</p>{% empty %}<p>None recorded.</p>{% endfor %}
 </section>

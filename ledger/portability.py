@@ -33,7 +33,7 @@ DATA_MODELS = (Institution, CustomAccountKind, Account, BankAccountMapping, Inco
                ImportBatch, ImportBinding, ImportEntry, SpendingCategory, TransactionType, ArchivedTransactionKind,
                ClassificationRule, ResolvedImportPattern, TransactionEntry, TransactionPaymentLink,
                MonthlyBudget, BalanceSnapshot, DebtPlan, PayoffQuote, StatementImport, StatementImportRow, Receivable, ReceivableRepayment)
-JSON_VERSION = 14
+JSON_VERSION = 15
 BACKUP_VERSION = 2
 
 

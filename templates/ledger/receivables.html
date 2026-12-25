@@ -17,6 +17,7 @@
       <div><dt>Repaid</dt><dd>{{ debt.repaid_cents|money }}</dd></div>
       <div><dt>Outstanding</dt><dd>{{ debt.outstanding_cents|money }}</dd></div>
       {% if debt.due_on %}<div><dt>Due</dt><dd>{{ debt.due_on|date:'M j, Y' }}</dd></div>{% endif %}
+      {% with plan=debt.repayment_plan %}{% if plan.next_installment %}<div><dt>Next unpaid installment</dt><dd>{{ plan.next_installment.remaining|money }} · {{ plan.next_installment.due_on|date:'M j, Y' }}</dd></div>{% endif %}{% if plan.overdue_cents %}<div><dt>Overdue installments</dt><dd class="status amber">{{ plan.overdue_cents|money }}</dd></div>{% endif %}{% endwith %}
     </dl>
   </article>
   {% empty %}<p class="empty standalone">No receivables yet. Add an amount owed to you to start tracking repayments.</p>{% endfor %}

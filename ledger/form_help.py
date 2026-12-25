@@ -128,6 +128,13 @@ FORM_HELP = {
         'Track an original amount owed and repayments separately from your bank balance and liabilities.',
         (),
     ),
+    'ReceivableScheduleForm': (
+        'Plan expected repayments',
+        'Set the due date of the first installment, the repeat frequency, and expected installment amount. '
+        'The last installment is adjusted to the remaining planned balance. Recorded repayments count toward the oldest installments first. '
+        'Use the outstanding-balance basis to keep earlier recorded payments outside a new schedule. Removing a plan keeps all actual repayments.',
+        (),
+    ),
     'RepaymentForm': (
         'Record a repayment',
         'Record money received; edit or void mistaken entries. Only active repayments reduce the remaining amount.',
