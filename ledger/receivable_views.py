@@ -29,34 +29,57 @@ class ReceivableForm(MoneyFormMixin, forms.ModelForm):
 class ReceivableScheduleForm(forms.Form):
     frequency = forms.ChoiceField(choices=[('', 'No schedule'), *CADENCES], required=False,
                                   label='Repayment frequency')
-    first_on = forms.DateField(widget=day_input(), required=False, label='First installment due')
-    installment = currency('Expected installment (USD)', minimum='0.01')
+    first_on = forms.DateField(widget=day_input(), required=False, label='First payment due date')
+    method = forms.ChoiceField(choices=[('fixed', 'Set installment amount'), ('timeframe', 'Calculate from final due date')],
+                               label='Installment calculation', required=False)
+    installment = currency('Fixed installment amount (USD)', minimum='0.01')
+    final_on = forms.DateField(widget=day_input(), required=False, label='Final payment due date',
+                               help_text='For automatic calculation. All recurring payment dates through this date are included. A shorter final interval ends on this date.')
     basis = forms.ChoiceField(choices=[('original', 'Plan the original principal'),
                                       ('remaining', 'Plan only the outstanding balance')],
                               label='Schedule basis', required=False,
-                              help_text='Existing actual repayments are retained. A smaller final installment is calculated automatically.')
+                              help_text='Existing actual repayments are retained. Calculated installments divide the chosen balance exactly; fixed installments have a smaller final payment if needed.')
 
     def __init__(self, *args, debt, **kwargs):
         self.debt = debt
+        # Ignore the inactive calculation input, even when a browser submits both.
+        if args and args[0] is not None:
+            data = args[0].copy()
+            if not data.get('frequency'):
+                for key in ('first_on', 'installment', 'final_on'):
+                    data[key] = ''
+            elif data.get('method') == 'timeframe':
+                data['installment'] = ''
+            else:
+                data['final_on'] = ''
+            args = (data, *args[1:])
         super().__init__(*args, **kwargs)
         if debt.repayment_frequency:
             self.fields['basis'].choices = [('keep', 'Keep the existing schedule basis'), *self.fields['basis'].choices]
         self.initial.update(frequency=debt.repayment_frequency,
                             first_on=debt.repayment_first_on or max(timezone.localdate(), debt.opened_on),
                             installment=dollars(debt.repayment_installment_cents),
+                            final_on=debt.repayment_final_on or debt.due_on,
+                            method='timeframe' if debt.repayment_final_on or (not debt.repayment_frequency and debt.due_on) else 'fixed',
                             basis='keep' if debt.repayment_frequency else 'remaining' if debt.repaid_cents else 'original')
 
     def clean(self):
         data = super().clean()
         cadence = data.get('frequency')
         if not cadence:
-            data.update(first_on=None, installment_cents=None, credit=0)
+            data.update(first_on=None, final_on=None, installment_cents=None, credit=0, plan=[])
             return data
         if not data.get('first_on'):
             self.add_error('first_on', 'Choose the first installment due date.')
         elif data['first_on'] < self.debt.opened_on:
             self.add_error('first_on', 'Choose a date on or after the receivable opening date.')
-        if data.get('installment') is None:
+        method = data.get('method') or 'fixed'
+        if method == 'timeframe':
+            if not data.get('final_on'):
+                self.add_error('final_on', 'Choose the final payment due date.')
+            elif data.get('first_on') and data['final_on'] < data['first_on']:
+                self.add_error('final_on', 'Choose a final due date on or after the first payment.')
+        elif data.get('installment') is None:
             self.add_error('installment', 'Enter an installment amount.')
         basis = data.get('basis')
         if not basis:
@@ -65,9 +88,10 @@ class ReceivableScheduleForm(forms.Form):
             return data
         data['credit'] = (self.debt.repayment_credit_cents if basis == 'keep' else
                           self.debt.repaid_cents if basis == 'remaining' else 0)
-        data['installment_cents'] = int(data['installment'] * 100)
-        planned_installments(self.debt.principal_cents, data['credit'], data['installment_cents'],
-                             data['first_on'], cadence)
+        data['installment_cents'] = int(data['installment'] * 100) if method == 'fixed' else None
+        data['final_on'] = data['final_on'] if method == 'timeframe' else None
+        data['plan'] = planned_installments(self.debt.principal_cents, data['credit'], data['installment_cents'],
+                                            data['first_on'], cadence, data['final_on'])
         return data
 
 
@@ -111,24 +135,33 @@ def receivable_detail(request, pk):
 def edit_receivable_schedule(request, pk):
     debt = get_object_or_404(Receivable.objects.select_for_update(), pk=pk)
     form = ReceivableScheduleForm(request.POST if request.method == 'POST' else None, debt=debt)
+    preview = None
     if request.method == 'POST' and form.is_valid():
         data = form.cleaned_data
-        debt.repayment_frequency = data['frequency']
-        debt.repayment_first_on = data['first_on']
-        debt.repayment_installment_cents = data['installment_cents']
-        debt.repayment_credit_cents = data['credit']
-        try:
-            debt.full_clean()
-        except ValidationError as error:
-            form.add_error(None, ValidationError(error.messages))
+        plan = data['plan']
+        if request.POST.get('preview') == '1':
+            if plan:
+                preview = dict(count=len(plan), total=sum(a for _,a in plan), first=plan[0][0], final=plan[-1][0],
+                               low=min(a for _,a in plan), high=max(a for _,a in plan), calculated=bool(data['final_on']))
         else:
-            debt.save(update_fields=['repayment_frequency', 'repayment_first_on',
-                                     'repayment_installment_cents', 'repayment_credit_cents'])
-            messages.success(request, 'Repayment schedule saved.' if debt.repayment_frequency else 'Repayment schedule removed. Actual repayments were retained.')
-            return redirect('receivable_detail', pk=debt.pk)
+            debt.repayment_frequency = data['frequency']
+            debt.repayment_first_on = data['first_on']
+            debt.repayment_final_on = data['final_on']
+            debt.repayment_installment_cents = data['installment_cents']
+            debt.repayment_credit_cents = data['credit']
+            try:
+                debt.full_clean()
+            except ValidationError as error:
+                form.add_error(None, ValidationError(error.messages))
+            else:
+                debt.save(update_fields=['repayment_frequency', 'repayment_first_on', 'repayment_final_on',
+                                         'repayment_installment_cents', 'repayment_credit_cents'])
+                messages.success(request, 'Repayment schedule saved.' if debt.repayment_frequency else 'Repayment schedule removed. Actual repayments were retained.')
+                return redirect('receivable_detail', pk=debt.pk)
     return render(request, 'ledger/form.html', {
         'form': form, 'title': 'Repayment schedule', 'back_href': reverse('receivable_detail', args=[debt.pk]),
-        'instruction': 'Plan expected repayments for this receivable. Actual payments count toward installments oldest first. Choose No schedule to remove the plan without changing any actual repayments.',
+        'schedule_calculator': True, 'schedule_preview': preview,
+        'instruction': 'Set a fixed installment or calculate from a start and final due date. Actual payments count toward installments oldest first. Choose No schedule to remove the plan without changing any actual repayments.',
     })
 
 

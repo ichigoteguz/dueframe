@@ -1,4 +1,4 @@
-{% extends 'ledger/base.html' %}{% load ledger_display guidance %}
+{% extends 'ledger/base.html' %}{% load ledger_display guidance static %}
 {% block title %}{{ title }} · Dueframe{% endblock %}
 {% block content %}
 <header class="page-head"><div><a class="back" href="{% if back_href %}{{ back_href }}{% elif setup_step %}{% url 'setup_step' setup_step %}{% elif item %}{% url back %}?month={{ item.billing_month|date:'Y-m' }}{% else %}{% url back %}{% endif %}">‹ {% if setup_step %}Setup guide{% else %}Back{% endif %}</a><h1>{{ title }} {% help_tip form|form_topic %}</h1>{% if instruction %}<p>{{ instruction }}</p>{% endif %}</div>{% if account_for_payoff %}<a class="button secondary" href="{% url 'promotions' account_for_payoff.pk %}">0% APR payoff</a>{% endif %}</header>
@@ -16,7 +16,7 @@
   <form method="post" action="{% url 'transaction_unlink_loan' loan_entry.pk %}?next={{ request.get_full_path|urlencode:'' }}">{% csrf_token %}<button class="button secondary compact" type="submit">Unlink loan record</button></form>
 </section>
 {% endif %}
-<form method="post" class="panel edit-form">
+<form method="post" class="panel edit-form"{% if schedule_calculator %} data-schedule-calculator{% endif %}>
   {% csrf_token %}{{ form.non_field_errors }}
   <div class="form-grid">
     {% for field in form.general_fields|default:form %}
@@ -43,8 +43,10 @@
     </div>
   </fieldset>
   {% endif %}
-  <div class="actions"><button class="button primary" type="submit">{{ save_label|default:'Save' }}</button><a class="button secondary" href="{% if back_href %}{{ back_href }}{% elif setup_step %}{% url 'setup_step' setup_step %}{% elif item %}{% url back %}?month={{ item.billing_month|date:'Y-m' }}{% else %}{% url back %}{% endif %}">Cancel</a></div>
+  {% if schedule_preview %}<div class="notice" aria-live="polite"><strong>{{ schedule_preview.count }} installment{{ schedule_preview.count|pluralize }}</strong> · {{ schedule_preview.first|date:'M j, Y' }} through {{ schedule_preview.final|date:'M j, Y' }}. {% if schedule_preview.low == schedule_preview.high %}{{ schedule_preview.low|money }} each{% else %}{{ schedule_preview.low|money }} to {{ schedule_preview.high|money }} per installment{% endif %}. Total {{ schedule_preview.total|money }}. Preview only; save to apply.</div>{% endif %}
+  <div class="actions"><button class="button primary" type="submit">{{ save_label|default:'Save' }}</button>{% if schedule_calculator %}<button class="button secondary" name="preview" value="1" type="submit">Preview calculation</button>{% endif %}<a class="button secondary" href="{% if back_href %}{{ back_href }}{% elif setup_step %}{% url 'setup_step' setup_step %}{% elif item %}{% url back %}?month={{ item.billing_month|date:'Y-m' }}{% else %}{% url back %}{% endif %}">Cancel</a></div>
 </form>
 {% if inline_account_form %}{% include 'ledger/inline_account_dialog.html' %}{% endif %}
 {% if type_form %}{% include 'ledger/transaction_type_dialog.html' %}{% endif %}
+{% if schedule_calculator %}<script defer src="{% static 'ledger/receivable_schedule.js' %}"></script>{% endif %}
 {% endblock %}
