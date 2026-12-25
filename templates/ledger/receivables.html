@@ -10,6 +10,7 @@
   {% for debt in debts %}
   <article class="panel data-card">
     <div class="card-title"><h2><a href="{% url 'receivable_detail' debt.pk %}">{{ debt.debtor }}</a></h2></div>
+    {% if debt.debtor_needs_review %}<p class="status amber">Review borrower name</p>{% endif %}
     <p>{{ debt.description }}{% if debt.description %} · {% endif %}{{ debt.status }}</p>
     <dl class="account-stats">
       <div><dt>Original amount</dt><dd>{{ debt.principal_cents|money }}</dd></div>

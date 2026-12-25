@@ -1,0 +1,31 @@
+{% if refresh %}
+<section class="panel data-card bank-refresh-status" data-bank-refresh-card aria-live="polite"{% if not refresh.completed_at %} data-refresh-active{% endif %}>
+  {% if not refresh.completed_at %}
+    <h2>Refreshing bank connections</h2>
+    {% if refresh.progress_delayed %}<p class="notice" role="status"><strong>Taking longer than expected.</strong> No progress update for over 5 minutes. The background worker may be unavailable; the request is still saved. Check the worker if this persists.</p>{% endif %}
+    {% if refresh.result.progress %}
+      <p><strong>Running:</strong> {{ refresh.result.progress.phase }}{% if refresh.result.progress.bank %} - {{ refresh.result.progress.bank }}{% endif %}</p>
+      {% if refresh.result.progress.total %}
+        <progress max="{{ refresh.result.progress.total }}" value="{{ refresh.result.progress.done }}" aria-label="Bank connections processed"></progress>
+        <p>{{ refresh.result.progress.done }} of {{ refresh.result.progress.total }} bank connection{{ refresh.result.progress.total|pluralize }} processed.</p>
+      {% else %}
+        <progress aria-label="Discovering bank connections"></progress>
+      {% endif %}
+      <p>{{ refresh.result.checked }} account{{ refresh.result.checked|pluralize }} checked &middot; {{ refresh.result.balances_updated }} balance{{ refresh.result.balances_updated|pluralize }} updated &middot; {{ refresh.result.queued }} review{{ refresh.result.queued|pluralize }} ready.</p>
+    {% else %}
+      <p><strong>Queued:</strong> Waiting for the background worker.</p>
+      <progress aria-label="Waiting for bank refresh worker"></progress>
+    {% endif %}
+    <p>Last update: {{ refresh.last_progress_at|date:'M j, Y, g:i a' }}.</p>
+    <p>New reviews appear in <a href="{% url 'import_history' %}">Import History</a> as each account finishes. You can leave this page; the refresh continues in the background.</p>
+  {% else %}
+    <h2>Latest bank refresh</h2>
+    <p><strong>{% if refresh.result.failed %}Failed{% elif refresh.result.issues %}Completed with issues{% else %}Completed{% endif %}</strong> &middot; {{ refresh.completed_at|date:'M j, Y, g:i a' }}</p>
+    <p>{{ refresh.result.checked }} account{{ refresh.result.checked|pluralize }} checked{% if refresh.result.balances_updated != None %} &middot; {{ refresh.result.balances_updated }} balance{{ refresh.result.balances_updated|pluralize }} updated{% endif %} &middot; {{ refresh.result.queued }} review{{ refresh.result.queued|pluralize }} ready</p>
+    {% if refresh.result.issues %}
+      <ul>{% for issue in refresh.result.issues %}<li><strong>{{ issue.bank }}{% if issue.account %} &middot; {{ issue.account }}{% endif %}</strong> &middot; {{ issue.message }}</li>{% endfor %}</ul>
+      <a href="{% url 'bank_connection' %}">Manage bank connections</a>
+    {% endif %}
+  {% endif %}
+</section>
+{% endif %}

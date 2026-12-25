@@ -9,7 +9,8 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
 from django.utils.dateparse import parse_datetime
-from django.views.decorators.http import require_http_methods, require_POST
+from django.views.decorators.cache import never_cache
+from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from . import plaid
 from .models import Account, BankAccountMapping, BankRefresh
@@ -55,6 +56,14 @@ def queue_bank_refresh(request):
     except ValidationError as problem:
         messages.error(request, problem.messages[0])
     return redirect('import_history')
+
+
+@login_required
+@never_cache
+@require_safe
+def bank_refresh_status(request):
+    refresh = BankRefresh.objects.filter(mode=settings.PLAID_MODE).first() if plaid.configured() else None
+    return render(request, 'ledger/bank_refresh_status.html', {'refresh': refresh})
 
 
 @login_required

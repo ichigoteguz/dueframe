@@ -1,5 +1,5 @@
 from contextlib import closing
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from hashlib import sha256
 from pathlib import Path
 import sqlite3
@@ -200,6 +200,64 @@ class PaydayTrackerTests(TestCase):
         self.assertIsNone(next_expected_deposit(source, today))
         source.active = False
         self.assertIsNone(next_expected_deposit(source, today))
+
+
+    def test_archive_preserves_income_history_and_hides_from_active_selection(self):
+        self.client.force_login(get_user_model().objects.create_user('archive-owner'))
+        checking = Account.objects.create(name='Synthetic checking', kind=AccountKind.CHECKING)
+        today = date(2026, 12, 25)
+        source = IncomeSchedule.objects.create(name='Synthetic retired source', account=checking,
+                                               first_on=today, frequency='weekly', net_cents=90000)
+        receipt = IncomeReceipt.objects.create(account=checking, schedule=source,
+                                               received_on=today, expected_on=today, net_cents=90000)
+        entry = TransactionEntry.objects.create(account=checking, posted_on=today, description='Synthetic historical income',
+                                                kind=TransactionKind.EARNED, amount_cents=90000, receipt=receipt)
+        TrackerPreferences.objects.update_or_create(pk=1, defaults={'paycheck_source': source})
+        url = reverse('income_visibility', args=[source.pk])
+        self.assertEqual(self.client.get(url).status_code, 405)
+        self.assertEqual(self.client.post(url, {'action': 'invalid'}).status_code, 400)
+        with patch('django.utils.timezone.localdate', return_value=today):
+            self.assertEqual(self.client.post(url, {'action': 'archive'}).status_code, 302)
+            source.refresh_from_db()
+            self.assertFalse(source.active)
+            self.assertIsNone(TrackerPreferences.current().paycheck_source)
+            self.assertTrue(IncomeReceipt.objects.filter(pk=receipt.pk, schedule=source).exists())
+            self.assertTrue(TransactionEntry.objects.filter(pk=entry.pk, receipt=receipt).exists())
+            self.assertIsNone(next_expected_deposit(source, today))
+            page = self.client.get(reverse('income'))
+            self.assertNotIn(source, list(page.context['schedules']))
+            self.assertIn(source, list(page.context['archived_schedules']))
+            self.assertNotIn(source, list(page.context['paycheck_source_form'].fields['paycheck_source'].queryset))
+            self.assertEqual(self.client.post(reverse('income'), {'paycheck_source': source.pk}).status_code, 200)
+            self.assertIsNone(TrackerPreferences.current().paycheck_source)
+            self.assertContains(page, 'Archived / paused income sources (1)')
+            self.assertContains(page, 'Restore')
+            self.assertTrue(all(s.pk != source.pk for s, _ in page.context['upcoming']))
+            self.assertContains(self.client.get(reverse('income_receive', args=[source.pk, today.isoformat()])), 'Edit deposit')
+            self.assertEqual(self.client.post(url, {'action': 'restore'}).status_code, 302)
+            source.refresh_from_db()
+            self.assertTrue(source.active)
+            self.assertIsNone(TrackerPreferences.current().paycheck_source)
+            self.assertEqual(source.receipts.count(), 1)
+            self.assertEqual(next_expected_deposit(source, today), today + timedelta(days=7))
+
+    def test_inactive_income_archive_is_reversible_and_requires_authentication(self):
+        checking = Account.objects.create(name='Synthetic checking', kind=AccountKind.CHECKING)
+        source = IncomeSchedule.objects.create(name='Synthetic paused source', account=checking,
+                                               first_on=date(2026, 12, 1), active=False,
+                                               frequency='weekly', net_cents=90000)
+        url = reverse('income_visibility', args=[source.pk])
+        response = self.client.post(url, {'action': 'restore'})
+        self.assertEqual(response.status_code, 302)
+        source.refresh_from_db()
+        self.assertFalse(source.active)
+        self.client.force_login(get_user_model().objects.create_user('archive-owner-2'))
+        page = self.client.get(reverse('income'))
+        self.assertNotIn(source, list(page.context['schedules']))
+        self.assertIn(source, list(page.context['archived_schedules']))
+        self.assertEqual(self.client.post(url, {'action': 'restore'}).status_code, 302)
+        source.refresh_from_db()
+        self.assertTrue(source.active)
 
 
 @override_settings(SECURE_SSL_REDIRECT=False)

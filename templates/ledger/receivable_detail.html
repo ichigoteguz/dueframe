@@ -13,11 +13,13 @@
     <div><dt>Opened</dt><dd>{{ debt.opened_on|date:'M j, Y' }}</dd></div>
     {% if debt.due_on %}<div><dt>Due</dt><dd>{{ debt.due_on|date:'M j, Y' }}</dd></div>{% endif %}
   </dl>
+  {% if debt.debtor_needs_review %}<p class="notice">Borrower name was suggested from the transaction description. <a href="{% url 'receivable_edit' debt.pk %}">Review or edit it.</a></p>{% endif %}
+  {% if debt.source_transaction_id %}<p><a href="{% url 'transaction_edit' debt.source_transaction_id %}">View originating transaction</a></p>{% endif %}
   {% if debt.notes %}<p>{{ debt.notes|linebreaksbr }}</p>{% endif %}
 </section>
 <section class="panel"><div class="panel-head"><h2>Repayment history</h2></div>
 {% for payment in repayments %}
-  <div class="account-stats"><div><strong>{{ payment.amount_cents|money }}</strong> · {{ payment.received_on|date:'M j, Y' }}{% if payment.voided %} · Voided{% endif %}<p>{{ payment.notes|linebreaksbr }}</p></div><div><a href="{% url 'receivable_repayment_edit' debt.pk payment.pk %}">Edit / correct</a></div></div>
+  <div class="account-stats"><div><strong>{{ payment.amount_cents|money }}</strong> · {{ payment.received_on|date:'M j, Y' }}{% if payment.voided %} · Voided{% endif %}<p>{{ payment.notes|linebreaksbr }}</p>{% if payment.source_transaction_id %}<p><a href="{% url 'transaction_edit' payment.source_transaction_id %}">View linked transaction</a></p>{% endif %}</div><div><a href="{% url 'receivable_repayment_edit' debt.pk payment.pk %}">Edit / correct</a></div></div>
 {% empty %}<p class="empty">No repayments recorded.</p>{% endfor %}
 <p class="quiet">Recording a repayment only reduces this receivable. Record or import actual bank transactions separately.</p>
 </section>

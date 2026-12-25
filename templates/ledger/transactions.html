@@ -22,10 +22,26 @@
         <fieldset><legend>Transaction types</legend>
           <div class="type-filter-options">{% for item in kinds %}<label class="check-label"><input type="checkbox" name="kind" value="{{ item.value }}" {% if item.value in selected %}checked{% endif %}>{{ item.label }}</label>{% endfor %}</div>
         </fieldset>
-        <div class="actions"><button class="button primary compact" type="submit">Apply</button>{% if selected %}<a href="?month={{ current|date:'Y-m' }}">Clear types</a>{% endif %}</div>
+        <div class="actions"><button class="button primary compact" type="submit">Apply</button>{% if selected %}<a href="?month={{ current|date:'Y-m' }}{{ amount_query }}">Clear types</a>{% endif %}</div>
       </div>
     </details>
     {% help_tip 'plan_filter_types' %}
+    <details class="type-filter amount-filter" {% if amount_filter.errors %}open{% endif %}>
+      <summary class="button secondary">{% if amount_filter.errors %}Invalid amount{% elif amount_filter.query_params %}Amount filtered{% else %}Any amount{% endif %}</summary>
+      <div class="type-filter-menu">
+        <fieldset><legend>Transaction amount ($)</legend>
+          <p class="quiet">Enter an exact amount or a range. Matches money in or out, without the sign.</p>
+          {% for field in amount_filter %}
+            <div class="field">{{ field.as_field_group }}</div>
+          {% endfor %}
+          {{ amount_filter.non_field_errors }}
+        </fieldset>
+        <div class="actions">
+          <button class="button primary compact" type="submit">Apply</button>
+          {% if amount_filter.query_params %}<a href="?month={{ current|date:'Y-m' }}{{ type_query }}">Clear amounts</a>{% endif %}
+        </div>
+      </div>
+    </details>
   </form>
   <div class="table-scroll">
     <table class="tracker">
@@ -47,13 +63,16 @@
             {% else %}<span class="status neutral">Manual</span>{% endif %}
             {% if entry.obligation_links %}<small><a href="{% url 'transaction_obligations' entry.pk %}?next={{ return_query }}">View linked obligations</a></small>
             {% else %}
-              {% if not entry.payment_id and not entry.receipt_id and entry.kind in payment_kinds %}<small><a href="{% url 'transaction_obligations' entry.pk %}?next={{ return_query }}">Link obligations</a></small>{% endif %}
+              {% if not entry.payment_id and not entry.receipt_id and entry.kind in payment_kinds and not entry.is_outgoing_loan and not entry.has_loan_link %}<small><a href="{% url 'transaction_obligations' entry.pk %}?next={{ return_query }}">Link obligations</a></small>{% endif %}
               {% if entry.kind == 'card_payment' or entry.kind == 'transfer' %}<small><a href="{% url 'transaction_merge_repayment' entry.pk %}?next={{ return_query }}">{% if entry.kind == 'card_payment' %}Merge repayment{% else %}Merge transfer{% endif %}</a></small>{% endif %}
             {% endif %}
-            <small><a href="{% url 'transaction_delete' entry.pk %}?next={{ return_query }}">Delete transaction</a></small>
+            {% if entry.loan_receivable %}<small><a href="{% url 'receivable_detail' entry.loan_receivable.pk %}">Linked receivable: {{ entry.loan_receivable.debtor }}</a>{% if entry.loan_receivable.debtor_needs_review %} <span class="status amber">Review borrower</span>{% endif %}</small>
+            {% elif entry.loan_repayment %}<small><a href="{% url 'receivable_detail' entry.loan_repayment.receivable_id %}">Linked repayment: {{ entry.loan_repayment.receivable.debtor }}</a>{% if entry.loan_repayment.voided %} (Voided){% endif %}</small>
+            {% elif entry.is_outgoing_loan or entry.kind == 'loan_return' %}<small><a href="{% url 'transaction_edit' entry.pk %}?next={{ return_query }}">Link receivable</a></small>{% endif %}
+            {% if not entry.has_loan_link %}<small><a href="{% url 'transaction_delete' entry.pk %}?next={{ return_query }}">Delete transaction</a></small>{% endif %}
           </td>
         </tr>
-      {% empty %}<tr><td colspan="6" class="empty">No transactions match this month and type. <a href="{% url 'import_history' %}">Check Import History</a></td></tr>{% endfor %}</tbody>
+      {% empty %}<tr><td colspan="6" class="empty">{% if amount_filter.errors %}Correct the amount filters to see transactions.{% else %}No transactions match these filters. <a href="{% url 'import_history' %}">Check Import History</a>{% endif %}</td></tr>{% endfor %}</tbody>
     </table>
   </div>
   {% if page.has_other_pages %}

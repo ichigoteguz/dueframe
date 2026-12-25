@@ -20,6 +20,7 @@ from .models import (Account, BalanceSnapshot, ClassificationRule, DebtKind, Deb
                      Payment, PaymentState, PayoffQuote, ResolvedImportPattern, SpendingCategory, StatementImportRow,
                      TransactionEntry, TransactionKind)
 from .navigation import return_location
+from .receivable_links import record_loan_transaction
 from .obligation_reconciliation import (PAYMENT_KINDS, AllocateObligationsForm, DestinationForm, RecordedPaymentsForm,
                                         destination_matches, linkable_transactions, save_obligation_links)
 from .planning import (matches_transaction_source, monthly_history, payment_source, receipt_source, simulate_debt,
@@ -27,6 +28,7 @@ from .planning import (matches_transaction_source, monthly_history, payment_sour
 from .planning_forms import (ClassificationRuleForm, DebtPlanForm, DebtScenarioForm, MonthlyBudgetForm, PayoffQuoteForm,
                              SpendingCategoryForm, TransactionForm)
 from .services import dollars, month_of, shift_month, valid_month
+from .transaction_amount_filter import TransactionAmountFilter
 from .transaction_types import TransactionTypeForm, available_types, resolve_type
 
 
@@ -44,7 +46,7 @@ def month_context(month):
 
 def transaction_records():
     return TransactionEntry.objects.select_related('account', 'counterparty', 'category', 'payment', 'receipt',
-                                                   'custom_type__parent').prefetch_related('linked_payments__payment')
+                                                   'custom_type__parent', 'originated_receivable', 'receivable_repayment__receivable').prefetch_related('linked_payments__payment')
 
 
 def posted_payments():
@@ -79,11 +81,16 @@ def transactions(request):
         builtin = [kind for kind in selected if kind in TransactionKind.values]
         custom = [kind.removeprefix('custom:') for kind in selected if kind.startswith('custom:')]
         entries = entries.filter(Q(kind__in=builtin) | Q(custom_type_id__in=custom) | Q(custom_type__parent_id__in=custom))
+    amount_filter = TransactionAmountFilter(request.GET)
+    entries = amount_filter.filter_entries(entries)
     page = Paginator(entries, 35).get_page(request.GET.get('page'))
-    month_query = '&' + urlencode({'kind': selected}, doseq=True) if selected else ''
+    type_query = '&' + urlencode({'kind': selected}, doseq=True) if selected else ''
+    amount_query = '&' + urlencode(amount_filter.query_params) if amount_filter.query_params else ''
+    month_query = type_query + amount_query
     return render(request, 'ledger/transactions.html', {**month_context(month), 'page': page, 'selected': selected,
                                                         'kinds': kinds, 'month_query': month_query,
-                                                        'payment_kinds': PAYMENT_KINDS})
+                                                        'amount_filter': amount_filter, 'type_query': type_query,
+                                                        'amount_query': amount_query, 'payment_kinds': PAYMENT_KINDS})
 
 
 @login_required
@@ -119,13 +126,22 @@ def edit_transaction(request, pk=None, source_type=None, source_pk=None):
         entry.posted_on = back_month
     form = TransactionForm(request.POST if request.method == 'POST' else None, instance=entry, source=source)
     if request.method == 'POST' and form.is_valid():
-        form.save()
-        messages.success(request, 'Transaction saved.')
-        return redirect(return_to or month_url('transactions', month_of(entry.posted_on)))
+        try:
+            with transaction.atomic():
+                saved = form.save()
+                loan = record_loan_transaction(saved, debt=form.cleaned_data.get('loan_receivable'),
+                                               repayment=form.cleaned_data.get('loan_repayment'),
+                                               create_new=form.cleaned_data.get('loan_new_record', False))
+        except ValidationError as error:
+            form.add_error(None, error.messages)
+        else:
+            messages.success(request, 'Transaction saved and linked to money owed to you.' if loan else 'Transaction saved.')
+            return redirect(return_to or month_url('transactions', month_of(entry.posted_on)))
     return edit_form(request, form, 'Edit transaction' if pk else 'Add transaction',
                      return_to or month_url('transactions', back_month),
                      instruction='Uses the date, account, and amount from the linked record.' if source else None,
-                     type_form=TransactionTypeForm(prefix='new-type'))
+                     type_form=TransactionTypeForm(prefix='new-type'), linked_loan=entry.loan_receivable,
+                     linked_loan_repayment=entry.loan_repayment, loan_entry=entry)
 
 
 @login_required
@@ -203,7 +219,7 @@ def link_obligations(request, pk):
     back = return_location(request, month_url('transactions', month_of(entry.posted_on)))
     if entry.obligation_links:
         return render(request, 'ledger/link_obligations.html', {'entry': entry, 'back_href': back})
-    if entry.payment_id or entry.receipt_id or entry.kind not in PAYMENT_KINDS:
+    if entry.payment_id or entry.receipt_id or entry.kind not in PAYMENT_KINDS or entry.is_outgoing_loan or entry.has_loan_link:
         raise Http404
     post = request.POST if request.method == 'POST' else None
     destination_form = DestinationForm(entry, post if post is not None else
@@ -276,6 +292,9 @@ def delete_transaction(request, pk):
     entry = get_object_or_404(transaction_records(), pk=pk)
     back = return_location(request, month_url('transactions', month_of(entry.posted_on)))
     if request.method == 'POST':
+        if entry.has_loan_link:
+            messages.error(request, 'Unlink the receivable or repayment before deleting this transaction.')
+            return redirect(back)
         # Keep source identities in import history so a deleted bank row stays deleted on a subsequent review.
         entry.imports.update(transaction=None)
         entry.delete()

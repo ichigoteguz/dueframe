@@ -1,0 +1,15 @@
+{% load ledger_display %}
+  <article class="panel data-card">
+    <div class="card-title"><h2>{{ schedule }}</h2><a href="{% url 'income_edit' schedule.pk %}" aria-label="Edit {{ schedule }}">Edit</a></div>
+    <p>{{ schedule.account }} · {{ schedule.get_frequency_display }}</p>
+    {% if schedule.participates_in_savings_transfers %}<p class="quiet">Included in automatic savings transfers</p>{% endif %}
+    <dl class="account-stats">
+      <div><dt>Expected net deposit</dt><dd>{{ schedule.net_cents|money }}</dd></div>
+      <div><dt>First deposit</dt><dd>{{ schedule.first_on|date:'M j, Y' }}</dd>{% if schedule.ends_on %}<small>Through {{ schedule.ends_on|date:'M j, Y' }}</small>{% endif %}</div>
+    </dl>
+    {% if not schedule.active %}<span class="status neutral">Archived / paused</span>{% elif not schedule.account.active %}<span class="status amber">Deposit account inactive</span>{% endif %}
+    <form method="post" action="{% url 'income_visibility' schedule.pk %}" class="actions">{% csrf_token %}
+      {% if schedule.active %}<button class="button secondary compact" type="submit" name="action" value="archive" aria-label="Archive {{ schedule }}">Archive</button>
+      {% else %}<button class="button secondary compact" type="submit" name="action" value="restore" aria-label="Restore {{ schedule }}">Restore</button>{% endif %}
+    </form>
+  </article>

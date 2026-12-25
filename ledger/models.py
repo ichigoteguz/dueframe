@@ -1,6 +1,6 @@
 import re
 import uuid
-from datetime import date, time
+from datetime import date, time, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.conf import settings
@@ -10,6 +10,7 @@ from django.db import models
 from django.db.models import F, Q
 from django.db.models.functions import Lower
 from django.utils import timezone
+from django.utils.dateparse import parse_datetime
 
 
 class AccountKind(models.TextChoices):
@@ -553,6 +554,7 @@ class TransactionKind(models.TextChoices):
     ASSISTANCE = 'assistance', 'Exceptional assistance'
     EARNED = 'earned', 'Earned income'
     OTHER_INCOME = 'other_income', 'Other income'
+    LOAN_GIVEN = 'loan_given', 'Outgoing loan'
     LOAN_RETURN = 'loan_return', 'Incoming loan repayment'
     TRANSFER = 'transfer', 'Internal transfer'
     CARD_PAYMENT = 'card_payment', 'Credit card repayment'
@@ -579,8 +581,14 @@ class TransactionType(models.Model):
         constraints = [models.UniqueConstraint(Lower('name'), name='unique_transaction_type_name')]
 
     def clean(self):
-        if self.name.casefold() in {label.casefold() for label in TransactionKind.labels}:
+        # The legacy custom Outgoing Loan (expense) remains valid on existing installations and JSON imports.
+        if (self.name.casefold() in {label.casefold() for label in TransactionKind.labels}
+                and not (self.kind == TransactionKind.EXPENSE and self.name.casefold() == 'outgoing loan')):
             raise ValidationError({'name': 'Choose a name different from the built-in transaction types.'})
+        if (self.pk and self.name.strip().casefold() != 'outgoing loan'
+                and TransactionType.objects.filter(pk=self.pk, name__iexact='outgoing loan', kind=TransactionKind.EXPENSE).exists()
+                and TransactionEntry.objects.filter(custom_type_id=self.pk, originated_receivable__isnull=False).exists()):
+            raise ValidationError({'name': 'Unlink associated receivables before renaming this legacy outgoing loan type.'})
         if self.parent_id:
             parent = TransactionType.objects.filter(pk=self.parent_id).first()
             if (parent is None or parent.pk == self.pk or parent.parent_id or parent.under_builtin
@@ -666,6 +674,7 @@ class TransactionEntry(models.Model):
     counterparty = models.ForeignKey(Account, on_delete=models.PROTECT, null=True, blank=True, related_name='+')
     payment = models.OneToOneField(Payment, on_delete=models.PROTECT, null=True, blank=True, related_name='transaction_entry')
     receipt = models.OneToOneField(IncomeReceipt, on_delete=models.PROTECT, null=True, blank=True, related_name='transaction_entry')
+    loan_link_detached = models.BooleanField(default=False)
 
     class Meta:
         ordering = ['-posted_on', '-id']
@@ -685,10 +694,36 @@ class TransactionEntry(models.Model):
             raise ValidationError({'counterparty': 'Choose a different account.'})
         if self.custom_type_id and not TransactionType.objects.filter(pk=self.custom_type_id, kind=self.kind).exists():
             raise ValidationError({'kind': 'Choose a transaction type with matching accounting behavior.'})
+        if self.has_loan_link:
+            debt, repayment = self.loan_receivable, self.loan_repayment
+            if (self.payment_id or self.receipt_id or self.counterparty_id or self.obligation_links
+                    or debt and (not self.is_outgoing_loan or self.amount_cents != debt.principal_cents
+                                 or self.posted_on != debt.opened_on)
+                    or repayment and (self.kind != TransactionKind.LOAN_RETURN or self.amount_cents != repayment.amount_cents
+                                      or self.posted_on != repayment.received_on)):
+                raise ValidationError('This transaction is linked to money owed to you. Unlink it before changing its type, amount, date, or source.')
 
     @property
     def type_label(self):
         return self.custom_type.label if self.custom_type_id else self.get_kind_display()
+
+    @property
+    def is_outgoing_loan(self):
+        return (self.kind == TransactionKind.LOAN_GIVEN
+                or (self.kind == TransactionKind.EXPENSE and self.custom_type_id
+                    and self.custom_type.name.strip().casefold() == 'outgoing loan'))
+
+    @property
+    def loan_receivable(self):
+        return getattr(self, 'originated_receivable', None) if self.pk else None
+
+    @property
+    def loan_repayment(self):
+        return getattr(self, 'receivable_repayment', None) if self.pk else None
+
+    @property
+    def has_loan_link(self):
+        return bool(self.loan_receivable or self.loan_repayment)
 
     @property
     def obligation_links(self):
@@ -979,6 +1014,22 @@ class BankRefresh(models.Model):
     completed_at = models.DateTimeField(null=True, blank=True)
     result = models.JSONField(default=dict, blank=True)
 
+    @property
+    def last_progress_at(self):
+        value = self.result.get('progress', {}).get('updated_at')
+        try:
+            parsed = parse_datetime(value) if value else None
+            if parsed and timezone.is_aware(parsed):
+                return parsed
+        except (TypeError, ValueError):
+            pass
+        return self.requested_at
+
+    @property
+    def progress_delayed(self):
+        # A slow provider cannot be distinguished from a stopped worker from the web process.
+        return not self.completed_at and timezone.now() - self.last_progress_at > timedelta(minutes=5)
+
     class Meta:
         ordering = ['-pk']
         constraints = [models.UniqueConstraint(fields=['mode'], condition=Q(completed_at__isnull=True),
@@ -993,6 +1044,9 @@ class Receivable(models.Model):
     opened_on = models.DateField(default=timezone.localdate)
     due_on = models.DateField(null=True, blank=True)
     notes = models.TextField(blank=True)
+    source_transaction = models.OneToOneField(TransactionEntry, on_delete=models.PROTECT, null=True, blank=True,
+                                             related_name='originated_receivable')
+    debtor_needs_review = models.BooleanField(default=False)
 
     class Meta:
         ordering = ['debtor', 'pk']
@@ -1017,6 +1071,12 @@ class Receivable(models.Model):
         return 'Partially repaid' if self.repaid_cents else 'Outstanding'
 
     def clean(self):
+        if self.source_transaction_id:
+            source = self.source_transaction
+            if (not source.is_outgoing_loan or source.payment_id or source.receipt_id or source.counterparty_id
+                    or source.obligation_links or source.loan_repayment
+                    or self.principal_cents != source.amount_cents or self.opened_on != source.posted_on):
+                raise ValidationError('The amount and opening date must match the outgoing loan transaction. Unlink it before correcting those fields.')
         if self.principal_cents is not None and self.principal_cents < self.repaid_cents:
             raise ValidationError('Principal cannot be less than the amount already repaid.')
         if self.due_on and self.opened_on and self.due_on < self.opened_on:
@@ -1034,6 +1094,8 @@ class ReceivableRepayment(models.Model):
     received_on = models.DateField(default=timezone.localdate)
     notes = models.TextField(blank=True)
     voided = models.BooleanField(default=False)
+    source_transaction = models.OneToOneField(TransactionEntry, on_delete=models.PROTECT, null=True, blank=True,
+                                             related_name='receivable_repayment')
 
     class Meta:
         ordering = ['-received_on', '-pk']
@@ -1042,6 +1104,12 @@ class ReceivableRepayment(models.Model):
     def clean(self):
         if not self.receivable_id or not self.received_on or self.amount_cents is None:
             return
+        if self.source_transaction_id:
+            source = self.source_transaction
+            if (source.kind != TransactionKind.LOAN_RETURN or source.payment_id or source.receipt_id
+                    or source.counterparty_id or source.obligation_links or source.loan_receivable
+                    or self.amount_cents != source.amount_cents or self.received_on != source.posted_on):
+                raise ValidationError('The amount and date must match the incoming loan repayment transaction. Unlink it before correcting those fields.')
         if self.voided:
             return
         if self.received_on < self.receivable.opened_on or self.received_on > timezone.localdate():

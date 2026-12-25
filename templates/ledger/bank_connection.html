@@ -1,5 +1,5 @@
 {% extends 'ledger/base.html' %}
-{% load guidance %}
+{% load guidance static %}
 {% block title %}Bank connections · Dueframe{% endblock %}
 {% block content %}
 <header class="page-head">
@@ -16,6 +16,14 @@
 </header>
 {% if error %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
 {% if sandbox %}<p class="notice">Sandbox uses fictional accounts.</p>{% endif %}
+{% if refresh %}
+  <div data-bank-refresh-live data-status-url="{% url 'bank_refresh_status' %}">
+    {% include 'ledger/bank_refresh_status.html' %}
+    <p class="notice" data-bank-refresh-connection-error role="status" hidden>Unable to check progress. Retrying automatically.</p>
+  </div>
+  <script defer src="{% static 'ledger/bank_status.js' %}?v=1"></script>
+{% endif %}
+
 {% if not enabled %}
 <section class="panel data-card">
   <h2>Set up free bank access</h2>

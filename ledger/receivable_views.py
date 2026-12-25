@@ -7,7 +7,9 @@ from django.urls import reverse
 from django.views.decorators.http import require_http_methods, require_safe
 
 from .forms import MoneyFormMixin, currency, day_input
-from .models import Receivable, ReceivableRepayment
+from .models import Receivable, ReceivableRepayment, TransactionEntry
+from .navigation import return_location
+from django.views.decorators.http import require_POST
 
 
 class ReceivableForm(MoneyFormMixin, forms.ModelForm):
@@ -60,7 +62,9 @@ def edit_receivable(request, pk=None):
     debt = get_object_or_404(Receivable, pk=pk) if pk else Receivable()
     form = ReceivableForm(request.POST if request.method == 'POST' else None, instance=debt)
     if request.method == 'POST' and form.is_valid():
-        form.save()
+        saved = form.save(commit=False)
+        saved.debtor_needs_review = False
+        saved.save()
         messages.success(request, 'Receivable saved.')
         return redirect('receivable_detail', pk=debt.pk)
     return render(request, 'ledger/form.html', {
@@ -86,3 +90,18 @@ def edit_repayment(request, debt_pk, pk=None):
         'back_href': reverse('receivable_detail', args=[debt.pk]),
         'instruction': 'Record money actually received. Repayments do not create transactions or deposit records.',
     })
+
+
+@login_required
+@require_POST
+@transaction.atomic
+def unlink_loan_transaction(request, pk):
+    entry = get_object_or_404(TransactionEntry, pk=pk)
+    record = entry.loan_receivable or entry.loan_repayment
+    if record:
+        record.source_transaction = None
+        record.save(update_fields=['source_transaction'])
+        entry.loan_link_detached = True
+        entry.save(update_fields=['loan_link_detached'])
+        messages.success(request, 'Transaction unlinked. The receivable or repayment history was retained; correct it separately if needed.')
+    return redirect(return_location(request, reverse('transaction_edit', args=[pk])))

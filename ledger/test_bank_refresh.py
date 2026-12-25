@@ -225,3 +225,77 @@ class BankRefreshTests(TestCase):
             'Your saved balance is newer than the balance Plaid returned.',
             'Balances could not be refreshed. Synthetic balance request failed.',
         })
+
+
+    def test_status_tracks_real_connection_progress_without_provider_polling(self):
+        url = reverse('bank_refresh_status')
+        self.assertEqual(self.client.get(url).status_code, 302)
+        self.client.force_login(get_user_model().objects.create_user('synthetic-progress-owner'))
+        connections = [plaid.BankConnection(str(i), f'Synthetic bank {i}', f'access-synthetic-{i}') for i in (1, 2)]
+        with patch('ledger.plaid.connections', return_value=connections) as discover:
+            self.client.post(reverse('bank_refresh'))
+            queued = self.client.get(url)
+            self.assertContains(queued, 'Waiting for the background worker')
+            self.assertContains(queued, '<progress aria-label="Waiting for bank refresh worker"></progress>', html=True)
+            self.assertIn('no-store', queued['Cache-Control'])
+            self.assertContains(self.client.get(reverse('bank_connection')), 'Refreshing bank connections')
+            self.assertEqual(self.client.post(url).status_code, 405)
+            before = discover.call_count
+
+            def inspect_accounts(access):
+                progress = BankRefresh.objects.get().result['progress']
+                expected = 0 if access == connections[0].access_token else 1
+                self.assertEqual((progress['done'], progress['total']), (expected, 2))
+                page = self.client.get(url)
+                self.assertContains(page, f'{expected} of 2 bank connections processed.')
+                self.assertContains(page, f'<progress max="2" value="{expected}" aria-label="Bank connections processed"></progress>', html=True)
+                self.assertContains(page, 'Loading accounts')
+                self.assertNotContains(page, access)
+                raise plaid.PlaidError('Synthetic account access failed.')
+
+            with patch('ledger.plaid.bank_accounts', side_effect=inspect_accounts):
+                call_command('refresh_bank_imports')
+            self.assertEqual(discover.call_count, before + 1)
+        finished = self.client.get(url)
+        self.assertContains(finished, '<strong>Failed</strong>', html=True)
+        self.assertContains(finished, 'Synthetic account access failed.')
+        self.assertNotContains(finished, 'data-refresh-active')
+        self.assertContains(self.client.get(reverse('import_history') + '?status=reviewed'), 'Latest bank refresh')
+        self.assertIsNotNone(BankRefresh.objects.get().completed_at)
+
+    def test_unexpected_failure_preserves_retry_and_hides_provider_details(self):
+        self.client.force_login(get_user_model().objects.create_user('synthetic-failure-owner'))
+        connection = plaid.BankConnection('one', 'Synthetic bank', 'private-synthetic-token')
+        with patch('ledger.plaid.connections', return_value=[connection]):
+            self.client.post(reverse('bank_refresh'))
+            with patch('ledger.plaid.bank_accounts', side_effect=RuntimeError('private-synthetic-token')):
+                call_command('refresh_bank_imports')
+            failed = self.client.get(reverse('bank_refresh_status'))
+            self.assertContains(failed, 'The refresh stopped unexpectedly')
+            self.assertNotContains(failed, 'private-synthetic-token')
+            self.assertIsNotNone(BankRefresh.objects.get().completed_at)
+            self.client.post(reverse('bank_refresh'))
+            self.assertEqual(BankRefresh.objects.filter(completed_at__isnull=True).count(), 1)
+
+    def test_legacy_completed_refresh_and_partial_completion(self):
+        self.client.force_login(get_user_model().objects.create_user('synthetic-legacy-owner'))
+        refresh = BankRefresh.objects.create(mode='trial', completed_at=timezone.now(),
+                                             result={'checked': 1, 'queued': 0, 'balances_updated': 1, 'issues': []})
+        url = reverse('bank_refresh_status')
+        self.assertContains(self.client.get(url), '<strong>Completed</strong>', html=True)
+        refresh.result['issues'] = [{'bank': 'Synthetic bank', 'message': 'One account needs attention.'}]
+        refresh.save(update_fields=['result'])
+        self.assertContains(self.client.get(url), '<strong>Completed with issues</strong>', html=True)
+
+    def test_stalled_refresh_warns_without_cancelling_or_creating_a_duplicate(self):
+        self.client.force_login(get_user_model().objects.create_user('synthetic-stale-owner'))
+        job = BankRefresh.objects.create(mode='trial', result={'progress': {
+            'done': 0, 'total': 2, 'bank': 'Synthetic bank', 'phase': 'Checking transactions',
+            'updated_at': (timezone.now() - timedelta(minutes=6)).isoformat(),
+        }, 'checked': 0, 'balances_updated': 0, 'queued': 0})
+        response = self.client.get(reverse('bank_refresh_status'))
+        self.assertContains(response, 'Taking longer than expected.')
+        self.assertContains(response, 'data-refresh-active')
+        job.refresh_from_db()
+        self.assertIsNone(job.completed_at)
+        self.assertEqual(BankRefresh.objects.count(), 1)

@@ -21,6 +21,7 @@ from .models import (CASH_ACCOUNT_KINDS, AccountKind, BalanceSnapshot, CardState
                      StatementImportRow, TransactionEntry, TransactionKind)
 from .pdf_statement import MAX_PDF_BYTES, MAX_ROWS
 from .services import MAX_CENTS
+from .receivable_links import record_loan_transaction
 from .transaction_types import resolve_type
 
 PDF_ACCOUNT_KINDS = (*CASH_ACCOUNT_KINDS, AccountKind.CREDIT)
@@ -252,6 +253,7 @@ def commit_statement(batch_id, selections, include_summary):
                                      amount_cents=row.amount_cents, kind=kind, custom_type=custom_type)
             entry.full_clean()
             entry.save()
+            record_loan_transaction(entry)
             row.outcome = StatementImportRow.Outcome.IMPORTED
         elif action.startswith('pair:'):
             match = next((match for pk, match in pairs.items() if str(pk) == action[5:]), None)

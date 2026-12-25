@@ -1,10 +1,16 @@
+import logging
+
 from django.conf import settings
 from django.core.exceptions import ValidationError
+from django.db import OperationalError
 from django.utils import timezone
 
 from . import plaid
 from .models import Account, BankAccountMapping, BankRefresh
 from .statement_imports import MAX_ROWS
+
+
+logger = logging.getLogger(__name__)
 
 
 def save_balance(account, balance):
@@ -21,7 +27,7 @@ def save_balance(account, balance):
         raise ValidationError('The Dueframe account changed during refresh. Try refreshing again.')
 
 
-def refresh_connections():
+def refresh_connections(progress=None):
     report = {'checked': 0, 'queued': 0, 'balances_updated': 0, 'issues': []}
     issues = report['issues']
     try:
@@ -34,49 +40,60 @@ def refresh_connections():
         return report
 
     matches = {mapping.fingerprint: mapping.account for mapping in BankAccountMapping.objects.select_related('account')}
-    for connection in connections:
+    total = len(connections)
+    for index, connection in enumerate(connections):
+        if progress:
+            progress(report, index, total, connection.name, 'Loading accounts')
         try:
-            banks = plaid.bank_accounts(connection.access_token)
-        except ValidationError as problem:
-            issues.append({'bank': connection.name, 'message': problem.messages[0]})
-            continue
-        if not banks:
-            issues.append({'bank': connection.name, 'message': 'This connection has no supported accounts to review.'})
-        matched = []
-        for bank in banks:
-            label = bank['name'] + (f" · ending {bank['mask']}" if bank['mask'] else '')
-            account = matches.get(plaid.account_fingerprint(bank))
-            context = {'bank': connection.name, 'account': label}
-            if account is None:
-                issues.append({**context, 'message': 'Match this bank account to a Dueframe account to include it in future refreshes.'})
-            elif not account.active or account.deleted_at or account.kind != bank['kind']:
-                issues.append({**context, 'message': 'The matched Dueframe account is unavailable. Check the account before refreshing again.'})
-            else:
-                matched.append((bank, account, context))
-        if not matched:
-            continue
+            try:
+                banks = plaid.bank_accounts(connection.access_token)
+            except ValidationError as problem:
+                issues.append({'bank': connection.name, 'message': problem.messages[0]})
+                continue
+            if not banks:
+                issues.append({'bank': connection.name, 'message': 'This connection has no supported accounts to review.'})
+            matched = []
+            for bank in banks:
+                label = bank['name'] + (f" · ending {bank['mask']}" if bank['mask'] else '')
+                account = matches.get(plaid.account_fingerprint(bank))
+                context = {'bank': connection.name, 'account': label}
+                if account is None:
+                    issues.append({**context, 'message': 'Match this bank account to a Dueframe account to include it in future refreshes.'})
+                elif not account.active or account.deleted_at or account.kind != bank['kind']:
+                    issues.append({**context, 'message': 'The matched Dueframe account is unavailable. Check the account before refreshing again.'})
+                else:
+                    matched.append((bank, account, context))
+            if not matched:
+                continue
 
-        balances = None
-        try:
-            balances = plaid.current_balances(connection.access_token, [bank['id'] for bank, _, _ in matched])
-        except ValidationError as problem:
-            issues.append({'bank': connection.name, 'message': f'Balances could not be refreshed. {problem.messages[0]}'})
+            if progress:
+                progress(report, index, total, connection.name, 'Updating balances')
+            balances = None
+            try:
+                balances = plaid.current_balances(connection.access_token, [bank['id'] for bank, _, _ in matched])
+            except ValidationError as problem:
+                issues.append({'bank': connection.name, 'message': f'Balances could not be refreshed. {problem.messages[0]}'})
 
-        for bank, account, context in matched:
-            if balances is not None:
+            for bank, account, context in matched:
+                if progress:
+                    progress(report, index, total, connection.name, 'Checking transactions')
+                if balances is not None:
+                    try:
+                        save_balance(account, balances.get(bank['id']))
+                        report['balances_updated'] += 1
+                    except ValidationError as problem:
+                        issues.append({**context, 'message': problem.messages[0]})
                 try:
-                    save_balance(account, balances.get(bank['id']))
-                    report['balances_updated'] += 1
+                    rows = plaid.posted_transactions(connection.access_token, bank, 30)
+                    report['checked'] += 1
+                    for offset in range(0, len(rows), MAX_ROWS):
+                        batch = plaid.stage_preview(bank, account, rows[offset:offset + MAX_ROWS], queue_only=True)
+                        report['queued'] += bool(batch)
                 except ValidationError as problem:
                     issues.append({**context, 'message': problem.messages[0]})
-            try:
-                rows = plaid.posted_transactions(connection.access_token, bank, 30)
-                report['checked'] += 1
-                for offset in range(0, len(rows), MAX_ROWS):
-                    batch = plaid.stage_preview(bank, account, rows[offset:offset + MAX_ROWS], queue_only=True)
-                    report['queued'] += bool(batch)
-            except ValidationError as problem:
-                issues.append({**context, 'message': problem.messages[0]})
+        finally:
+            if progress:
+                progress(report, index + 1, total, '', 'Connection checked')
     return report
 
 
@@ -86,7 +103,28 @@ def process_pending_refresh():
     pending = BankRefresh.objects.filter(mode=settings.PLAID_MODE, completed_at__isnull=True).first()
     if pending is None:
         return
-    report = refresh_connections()
+    latest = {'checked': 0, 'queued': 0, 'balances_updated': 0, 'issues': []}
+
+    def save_progress(report, done, total, bank, phase):
+        nonlocal latest
+        latest = {**report, 'progress': {'done': done, 'total': total, 'bank': bank, 'phase': phase,
+                                                    'updated_at': timezone.now().isoformat()}}
+        BankRefresh.objects.filter(pk=pending.pk, completed_at__isnull=True).update(result=latest)
+
+    save_progress(latest, 0, None, '', 'Loading bank connections')
+    try:
+        report = refresh_connections(save_progress)
+        if report['issues'] and not (report['checked'] or report['balances_updated']):
+            report['failed'] = True
+    except OperationalError:
+        # The worker already retries a temporary database outage; don't mark it permanently failed.
+        raise
+    except Exception:
+        logger.error('Unexpected error during bank refresh; refresh marked failed.')
+        report = {**latest, 'issues': latest['issues'] + [{
+            'bank': 'Bank connections',
+            'message': 'The refresh stopped unexpectedly. Some accounts may have been updated. Try refreshing again.',
+        }], 'failed': True}
     BankRefresh.objects.filter(pk=pending.pk, completed_at__isnull=True).update(
         completed_at=timezone.now(), result=report,
     )
