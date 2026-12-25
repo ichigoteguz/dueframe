@@ -42,6 +42,25 @@
 </section>
 {% else %}
 <div class="cash-flow-panels">
+  {% if schedule_form %}
+  <section class="panel data-card">
+    <h2>Automatic refresh</h2>
+    <p>Daily refreshes use the same read-only bank access. New posted transactions await your review; nothing is automatically accepted.</p>
+    <form class="form-stack" method="post">{% csrf_token %}{{ schedule_form.as_div }}
+      <button class="button secondary" name="action" value="save_schedule" type="submit">Save automatic refresh settings</button>
+    </form>
+    <p>Phone notifications require an ntfy-enabled reminders worker. Only newly staged transactions that still need review trigger a notification; previously pending or already reviewed transactions do not. No financial details are sent.</p>
+    {% if next_refresh_on %}
+      <p><strong>Next scheduled refresh:</strong> {{ next_refresh_on|date:'M j, Y' }} at {{ schedule.refresh_time|time:'g:i a' }} Eastern.</p>
+    {% else %}<p><strong>Schedule:</strong> Off.</p>{% endif %}
+    {% if last_automatic %}
+      <p><strong>Last scheduled refresh:</strong> {{ last_automatic.automatic_for|date:'M j, Y' }} &middot; {% if not last_automatic.completed_at %}Pending{% elif last_automatic.result.failed %}Failed{% elif last_automatic.result.issues %}Completed with issues{% else %}Completed{% endif %}{% if last_automatic.completed_at %} &middot; {{ last_automatic.result.new_rows|default:0 }} new transaction{{ last_automatic.result.new_rows|default:0|pluralize }} staged{% endif %}.</p>
+    {% else %}<p>No automatic refresh has run yet.</p>{% endif %}
+    {% if schedule.last_notification_on %}
+      <p><strong>Last bank notification:</strong> {{ schedule.last_notification_on|date:'M j, Y' }} &middot; {{ schedule.get_last_notification_status_display }}.</p>
+    {% else %}<p>No bank activity notification has been sent yet.</p>{% endif %}
+  </section>
+  {% endif %}
   {% if link %}
   <section class="panel data-card"><h2>Finish bank sign-in</h2><p>Open Plaid in a new tab and authorize the accounts you want Dueframe to read. Return here and select <strong>Check connection</strong> to finish. Then choose <strong>Load bank accounts</strong> to match your accounts.</p>
     <div class="actions"><a class="button primary" href="{{ link.url }}" target="_blank" rel="noopener noreferrer">Open Plaid sign-in</a><form method="post">{% csrf_token %}<button class="button secondary" name="action" value="finish" type="submit">Check connection</button></form></div>

@@ -179,6 +179,8 @@ The relay publishes HTTPS on port 8443 of `DUEFRAME_NTFY_LAN_IP`, separately fro
 
 Set `DUEFRAME_NTFY_TOPIC_URL=https://ntfy-gateway:8443/dueframe` and run `docker compose -f compose.yaml -f compose.ntfy.yaml up -d --build`. To use the same files with plain `docker compose` on this installation, set `COMPOSE_PATH_SEPARATOR=,` and `COMPOSE_FILE=compose.yaml,compose.ntfy.yaml` in the private `.env` file. Docker Desktop starts the relay with the rest of the Dueframe group.
 
+**Automatic bank refresh:** In Bank connections, opt into a daily refresh (default 5 AM Eastern) and optionally a generic ntfy notification no earlier than 8 AM Eastern. Enabling after today's refresh time starts the next morning. The bank worker uses the same read-only import path; the reminders worker sends at most one bank activity notification per day, only if newly staged transactions from that day's scheduled refresh still await review. Existing pending reviews alone do not trigger it, and no transactions are automatically accepted. An interrupted refresh resumes from its saved request; existing batches are not counted as new. Notifications never include bank, merchant, balance or amount details. Restoring a backup turns off automatic refresh and notifications until re-enabled.
+
 For an existing ntfy server, set `DUEFRAME_NTFY_TOPIC_URL` to the full topic URL and `DUEFRAME_NTFY_TOKEN` to its publishing token in the private `.env` file. Use HTTPS with a certificate trusted by the Dueframe container. Run `docker compose up -d` to apply those settings. [ntfy publishing and authentication](https://docs.ntfy.sh/publish/)
 
 ## Connect a bank with the free Plaid Trial

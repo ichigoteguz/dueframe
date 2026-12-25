@@ -1008,11 +1008,28 @@ class BankAccountMapping(models.Model):
     account = models.ForeignKey(Account, on_delete=models.PROTECT)
 
 
+class BankRefreshSchedule(models.Model):
+    mode = models.CharField(max_length=8, primary_key=True)
+    enabled = models.BooleanField(default=False)
+    refresh_time = models.TimeField(default=time(5))
+    notify_enabled = models.BooleanField(default=False)
+    notify_time = models.TimeField(default=time(8))
+    first_refresh_on = models.DateField(null=True, blank=True)
+    last_notification_on = models.DateField(null=True, blank=True)
+    last_notification_status = models.CharField(max_length=8, choices=ReminderPreferences.DigestStatus, blank=True)
+
+    @classmethod
+    def current(cls, mode):
+        return cls.objects.filter(mode=mode).first() or cls(mode=mode)
+
+
 class BankRefresh(models.Model):
     mode = models.CharField(max_length=8)
     requested_at = models.DateTimeField(auto_now_add=True)
     completed_at = models.DateTimeField(null=True, blank=True)
     result = models.JSONField(default=dict, blank=True)
+    automatic_for = models.DateField(null=True, blank=True)
+    new_batches = models.JSONField(default=list, blank=True)
 
     @property
     def last_progress_at(self):
@@ -1033,7 +1050,10 @@ class BankRefresh(models.Model):
     class Meta:
         ordering = ['-pk']
         constraints = [models.UniqueConstraint(fields=['mode'], condition=Q(completed_at__isnull=True),
-                                              name='one_pending_refresh_per_bank_mode')]
+                                              name='one_pending_refresh_per_bank_mode'),
+                       models.UniqueConstraint(fields=['mode', 'automatic_for'],
+                                               condition=Q(automatic_for__isnull=False),
+                                               name='one_automatic_refresh_per_day')]
 
 
 class Receivable(models.Model):

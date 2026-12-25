@@ -1,10 +1,12 @@
 import threading
+from datetime import timedelta
 
 from django import forms
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
+from django.db import transaction
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
@@ -13,11 +15,29 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from . import plaid
-from .models import Account, BankAccountMapping, BankRefresh
+from .models import Account, BankAccountMapping, BankRefresh, BankRefreshSchedule
 from .statement_imports import PDF_ACCOUNT_KINDS
 
 
 _connection_change = threading.Lock()
+
+
+class BankRefreshScheduleForm(forms.ModelForm):
+    class Meta:
+        model = BankRefreshSchedule
+        fields = ['enabled', 'refresh_time', 'notify_enabled', 'notify_time']
+        labels = {
+            'enabled': 'Automatically refresh bank connections every day',
+            'refresh_time': 'Daily refresh time (Eastern)',
+            'notify_enabled': 'Notify me via ntfy when new transactions need review',
+            'notify_time': 'Earliest notification time (Eastern)',
+        }
+        widgets = {
+            'enabled': forms.CheckboxInput(attrs={'data-full-width-check': ''}),
+            'notify_enabled': forms.CheckboxInput(attrs={'data-full-width-check': ''}),
+            'refresh_time': forms.TimeInput(format='%H:%M', attrs={'type': 'time'}),
+            'notify_time': forms.TimeInput(format='%H:%M', attrs={'type': 'time'}),
+        }
 
 
 class BankRenameForm(forms.Form):
@@ -71,6 +91,26 @@ def bank_refresh_status(request):
 def bank_connection(request):
     enabled = plaid.configured()
     action = request.POST.get('action')
+    schedule = BankRefreshSchedule.current(settings.PLAID_MODE) if enabled else None
+    schedule_form = None
+    if schedule:
+        # Keep the saved activation state before ModelForm validation mutates its instance.
+        was_enabled = schedule.enabled
+        schedule_form = BankRefreshScheduleForm(
+            request.POST if request.method == 'POST' and action == 'save_schedule' else None,
+            instance=schedule,
+        )
+        if request.method == 'POST' and action == 'save_schedule' and schedule_form.is_valid():
+            values = dict(schedule_form.cleaned_data)
+            if values['enabled'] and not was_enabled:
+                now = timezone.localtime()
+                values['first_refresh_on'] = now.date() + timedelta(days=now.time() >= values['refresh_time'])
+            with transaction.atomic():
+                BankRefreshSchedule.objects.update_or_create(mode=settings.PLAID_MODE, defaults=values)
+                # Only the currently configured bank environment may initiate or notify.
+                BankRefreshSchedule.objects.exclude(mode=settings.PLAID_MODE).update(enabled=False, notify_enabled=False)
+            messages.success(request, 'Automatic bank refresh settings saved.')
+            return redirect('bank_connection')
     link = pending_link(request) if enabled else None
     connections = []
     selected_key = request.POST.get('connection')
@@ -139,6 +179,13 @@ def bank_connection(request):
                     messages.info(request, 'There are no new posted transactions to review in this range.')
     except ValidationError as problem:
         error = problem.messages[0]
+    last_automatic = BankRefresh.objects.filter(mode=settings.PLAID_MODE, automatic_for__isnull=False).first() if enabled else None
+    next_refresh_on = None
+    if schedule and schedule.enabled:
+        today = timezone.localdate()
+        next_refresh_on = max(today, schedule.first_refresh_on or today)
+        if last_automatic and last_automatic.automatic_for >= next_refresh_on:
+            next_refresh_on = last_automatic.automatic_for + timedelta(days=1)
     return render(request, 'ledger/bank_connection.html', {
         'enabled': enabled,
         'connections': [
@@ -149,4 +196,6 @@ def bank_connection(request):
         'selected_key': selected_key, 'link': link, 'form': form,
         'refresh': BankRefresh.objects.filter(mode=settings.PLAID_MODE).first() if enabled else None,
         'mappings': mappings, 'error': error, 'sandbox': settings.PLAID_MODE == 'sandbox',
+        'schedule': schedule, 'schedule_form': schedule_form,
+        'last_automatic': last_automatic, 'next_refresh_on': next_refresh_on,
     })

@@ -22,6 +22,7 @@
     <h2>Latest bank refresh</h2>
     <p><strong>{% if refresh.result.failed %}Failed{% elif refresh.result.issues %}Completed with issues{% else %}Completed{% endif %}</strong> &middot; {{ refresh.completed_at|date:'M j, Y, g:i a' }}</p>
     <p>{{ refresh.result.checked }} account{{ refresh.result.checked|pluralize }} checked{% if refresh.result.balances_updated != None %} &middot; {{ refresh.result.balances_updated }} balance{{ refresh.result.balances_updated|pluralize }} updated{% endif %} &middot; {{ refresh.result.queued }} review{{ refresh.result.queued|pluralize }} ready</p>
+    {% if refresh.result.new_rows != None %}<p>{{ refresh.result.new_rows }} newly staged transaction{{ refresh.result.new_rows|pluralize }}.</p>{% endif %}
     {% if refresh.result.issues %}
       <ul>{% for issue in refresh.result.issues %}<li><strong>{{ issue.bank }}{% if issue.account %} &middot; {{ issue.account }}{% endif %}</strong> &middot; {{ issue.message }}</li>{% endfor %}</ul>
       <a href="{% url 'bank_connection' %}">Manage bank connections</a>

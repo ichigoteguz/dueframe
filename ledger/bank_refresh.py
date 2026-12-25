@@ -2,11 +2,11 @@ import logging
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.db import OperationalError
+from django.db import OperationalError, transaction
 from django.utils import timezone
 
 from . import plaid
-from .models import Account, BankAccountMapping, BankRefresh
+from .models import Account, BankAccountMapping, BankRefresh, BankRefreshSchedule, StatementImportRow
 from .statement_imports import MAX_ROWS
 
 
@@ -27,7 +27,7 @@ def save_balance(account, balance):
         raise ValidationError('The Dueframe account changed during refresh. Try refreshing again.')
 
 
-def refresh_connections(progress=None):
+def refresh_connections(progress=None, on_batch_created=None):
     report = {'checked': 0, 'queued': 0, 'balances_updated': 0, 'issues': []}
     issues = report['issues']
     try:
@@ -87,7 +87,7 @@ def refresh_connections(progress=None):
                     rows = plaid.posted_transactions(connection.access_token, bank, 30)
                     report['checked'] += 1
                     for offset in range(0, len(rows), MAX_ROWS):
-                        batch = plaid.stage_preview(bank, account, rows[offset:offset + MAX_ROWS], queue_only=True)
+                        batch = plaid.stage_preview(bank, account, rows[offset:offset + MAX_ROWS], queue_only=True, on_created=on_batch_created)
                         report['queued'] += bool(batch)
                 except ValidationError as problem:
                     issues.append({**context, 'message': problem.messages[0]})
@@ -97,9 +97,33 @@ def refresh_connections(progress=None):
     return report
 
 
+@transaction.atomic
+def queue_due_refresh(now=None):
+    if not plaid.configured():
+        return None
+    local_now = timezone.localtime(now)
+    today = local_now.date()
+    preferences = BankRefreshSchedule.current(settings.PLAID_MODE)
+    if (not preferences.enabled or local_now.time() < preferences.refresh_time
+            or (preferences.first_refresh_on and today < preferences.first_refresh_on)):
+        return None
+    if BankRefresh.objects.filter(mode=settings.PLAID_MODE, automatic_for=today).exists():
+        return None
+    pending, _ = BankRefresh.objects.get_or_create(mode=settings.PLAID_MODE, completed_at=None)
+    if pending.automatic_for is not None:
+        # Finish an unfinished earlier day's automatic job before claiming today.
+        return None
+    # A queued manual request can satisfy today's run, rather than doing the same work twice.
+    BankRefresh.objects.filter(pk=pending.pk, completed_at__isnull=True, automatic_for__isnull=True).update(
+        automatic_for=today,
+    )
+    return pending.pk
+
+
 def process_pending_refresh():
     if not plaid.configured():
         return
+    queue_due_refresh()
     pending = BankRefresh.objects.filter(mode=settings.PLAID_MODE, completed_at__isnull=True).first()
     if pending is None:
         return
@@ -111,9 +135,15 @@ def process_pending_refresh():
                                                     'updated_at': timezone.now().isoformat()}}
         BankRefresh.objects.filter(pk=pending.pk, completed_at__isnull=True).update(result=latest)
 
+    def record_new_batch(batch):
+        # Called within stage_preview's transaction; a crash cannot separate a batch from its refresh.
+        ids = BankRefresh.objects.values_list('new_batches', flat=True).get(pk=pending.pk)
+        if batch.pk not in ids:
+            BankRefresh.objects.filter(pk=pending.pk).update(new_batches=[*ids, batch.pk])
+
     save_progress(latest, 0, None, '', 'Loading bank connections')
     try:
-        report = refresh_connections(save_progress)
+        report = refresh_connections(save_progress, record_new_batch)
         if report['issues'] and not (report['checked'] or report['balances_updated']):
             report['failed'] = True
     except OperationalError:
@@ -125,6 +155,8 @@ def process_pending_refresh():
             'bank': 'Bank connections',
             'message': 'The refresh stopped unexpectedly. Some accounts may have been updated. Try refreshing again.',
         }], 'failed': True}
+    ids = BankRefresh.objects.values_list('new_batches', flat=True).get(pk=pending.pk)
+    report['new_rows'] = StatementImportRow.objects.filter(batch_id__in=ids, batch__origin='bank').count()
     BankRefresh.objects.filter(pk=pending.pk, completed_at__isnull=True).update(
         completed_at=timezone.now(), result=report,
     )

@@ -332,7 +332,7 @@ def save_account_match(bank, account):
 
 
 @transaction.atomic
-def stage_preview(bank, account, rows, *, queue_only=False):
+def stage_preview(bank, account, rows, *, queue_only=False, on_created=None):
     namespace = save_account_match(bank, account)
     if not rows:
         return None
@@ -350,5 +350,8 @@ def stage_preview(bank, account, rows, *, queue_only=False):
                if (key, row['posted_on'], row['description'], row['amount_cents']) not in already_recorded]
     if not pending:
         return None
-    return stage_records(account, StatementImport.Origin.BANK, 'Plaid bank connection', digest, pending,
-                         namespace=namespace)
+    batch = stage_records(account, StatementImport.Origin.BANK, 'Plaid bank connection', digest, pending,
+                          namespace=namespace)
+    if on_created:
+        on_created(batch)
+    return batch
