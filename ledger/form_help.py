@@ -130,8 +130,9 @@ FORM_HELP = {
     ),
     'ReceivableScheduleForm': (
         'Plan expected repayments',
-        'Set the due date of the first installment, the repeat frequency, and expected installment amount. '
-        'The last installment is adjusted to the remaining planned balance. Recorded repayments count toward the oldest installments first. '
+        'Set the first payment due date and repeat frequency. Enter a fixed installment amount or select automatic calculation with a final due date. '
+        'Calculated installments divide the balance to the cent, including the first and last dates. For a non-aligned deadline the final installment lands on the deadline. '
+        'Recorded repayments count toward the oldest installments first. '
         'Use the outstanding-balance basis to keep earlier recorded payments outside a new schedule. Removing a plan keeps all actual repayments.',
         (),
     ),

@@ -31,7 +31,7 @@ class ReceivableScheduleTests(TestCase):
 
     def test_form_and_installment_status(self):
         self.assertContains(self.client.get(self.detail), 'Set schedule')
-        self.assertContains(self.client.get(self.url), 'First installment due')
+        self.assertContains(self.client.get(self.url), 'First payment due date')
         self.assertContains(self.save_schedule(), 'Repayment schedule saved.')
         plan = schedule_projection(self.debt, self.today)
         self.assertEqual([r['expected'] for r in plan['rows']], [3000,3000,3000,1000])
@@ -107,11 +107,66 @@ class ReceivableScheduleTests(TestCase):
         prior['version']=14
         for row in prior['records']:
             if row['model']=='ledger.receivable':
-                for field in ('repayment_frequency','repayment_first_on','repayment_installment_cents','repayment_credit_cents'):
+                for field in ('repayment_frequency','repayment_first_on','repayment_final_on','repayment_installment_cents','repayment_credit_cents'):
                     row['fields'].pop(field)
         restored.delete()
         json_import(json.dumps(prior))
         self.assertFalse(Receivable.objects.get().repayment_frequency)
+
+    def test_timeframe_monthly_exact_division_and_preview(self):
+        self.debt.due_on = date(2027,12,10)
+        self.debt.save()
+        self.assertEqual(self.client.get(self.url).context['form'].initial['final_on'],date(2027,12,10))
+        self.assertEqual(self.client.get(self.url).context['form'].initial['method'],'timeframe')
+        data=dict(frequency='monthly', first_on=date(2027,1,10), final_on=date(2027,12,10),
+                  method='timeframe', installment='', basis='original')
+        result=self.client.post(self.url,dict(data,preview='1'))
+        self.assertContains(result,'12 installments')
+        self.assertContains(result,'$8.33')
+        self.assertContains(result,'$8.34')
+        self.assertContains(result,'Preview only')
+        self.debt.refresh_from_db()
+        self.assertFalse(self.debt.repayment_frequency)
+        self.assertContains(self.save_schedule(**data),'12 installments')
+        self.assertEqual(self.debt.repayment_final_on,date(2027,12,10))
+        self.assertIsNone(self.debt.repayment_installment_cents)
+        plan=schedule_projection(self.debt,self.today)
+        self.assertEqual([r['due_on'] for r in plan['rows']],[date(2027,m,10) for m in range(1,13)])
+        self.assertEqual([r['expected'] for r in plan['rows']],[834]*4+[833]*8)
+        self.assertEqual(sum(r['expected'] for r in plan['rows']),10000)
+        self.assertFalse(self.debt.repayments.exists())
+        # Explicitly return to fixed amounts; final date does not constrain fixed plans.
+        self.save_schedule(method='fixed',first_on=date(2027,1,10),final_on=date(2027,12,10),installment='25.00')
+        self.assertIsNone(self.debt.repayment_final_on)
+        self.assertEqual(self.debt.repayment_installment_cents,2500)
+
+    def test_timeframe_short_last_interval_and_validation(self):
+        plan=planned_installments(1000,0,None,date(2028,1,31),'monthly',date(2028,3,15))
+        self.assertEqual(plan,[(date(2028,1,31),334),(date(2028,2,29),333),(date(2028,3,15),333)])
+        self.assertEqual(planned_installments(1000,0,None,date(2027,1,10),'monthly',date(2027,1,10)),
+                         [(date(2027,1,10),1000)])
+        for first,final,principal in [(date(2027,1,10),date(2027,1,9),1000),
+                                      (date(2027,1,10),date(2027,2,10),1),
+                                      (date(2027,1,10),date(2040,1,10),10000)]:
+            with self.assertRaises(ValidationError):
+                planned_installments(principal,0,None,first,'weekly',final)
+        self.assertContains(self.save_schedule(method='timeframe',installment='',final_on=''), 'Choose the final payment due date.')
+        self.assertFalse(self.debt.repayment_frequency)
+
+    def test_timeframe_remaining_and_portability(self):
+        ReceivableRepayment.objects.create(receivable=self.debt,amount_cents=2500,received_on=self.today)
+        self.save_schedule(frequency='monthly',method='timeframe',first_on=date(2027,1,10),
+                           final_on=date(2027,3,10),installment='',basis='remaining')
+        self.assertEqual(self.debt.repayment_credit_cents,2500)
+        self.assertEqual([r['expected'] for r in self.debt.repayment_plan['rows']],[2500,2500,2500])
+        data=json.dumps(json_export(),default=str)
+        self.debt.repayments.all().delete()
+        self.debt.delete()
+        json_import(data)
+        restored=Receivable.objects.get()
+        self.assertEqual(restored.repayment_final_on,date(2027,3,10))
+        self.assertEqual(restored.repayment_plan['installment_count'],3)
+        self.assertEqual(restored.outstanding_cents,7500)
 
     def test_schedule_permission(self):
         self.client.logout()

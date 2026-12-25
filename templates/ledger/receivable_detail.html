@@ -22,7 +22,7 @@
   {% if plan %}
   <dl class="account-stats">
     <div><dt>Frequency</dt><dd>{{ debt.get_repayment_frequency_display }}</dd></div>
-    <div><dt>Planned installment</dt><dd>{{ debt.repayment_installment_cents|money }}</dd></div>
+    <div><dt>Planned installment</dt><dd>{% if plan.calculated %}{% if plan.installment_low == plan.installment_high %}{{ plan.installment_low|money }}{% else %}{{ plan.installment_low|money }}–{{ plan.installment_high|money }}{% endif %} · {{ plan.installment_count }} installments{% else %}{{ debt.repayment_installment_cents|money }}{% endif %}</dd></div>
     <div><dt>Final installment</dt><dd>{{ plan.final_on|date:'M j, Y' }}</dd></div>
     {% if plan.next_installment %}<div><dt>Next unpaid installment</dt><dd>{{ plan.next_installment.remaining|money }} · {{ plan.next_installment.due_on|date:'M j, Y' }}</dd></div>{% endif %}
     {% if plan.overdue_cents %}<div><dt>Overdue installments</dt><dd class="status amber">{{ plan.overdue_cents|money }}</dd></div>{% endif %}
