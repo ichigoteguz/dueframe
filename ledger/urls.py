@@ -88,6 +88,7 @@ urlpatterns = [
     path('receivables/new/', receivable_views.edit_receivable, name='receivable_new'),
     path('receivables/<int:pk>/', receivable_views.receivable_detail, name='receivable_detail'),
     path('receivables/<int:pk>/edit/', receivable_views.edit_receivable, name='receivable_edit'),
+    path('receivables/<int:pk>/schedule/', receivable_views.edit_receivable_schedule, name='receivable_schedule'),
     path('receivables/<int:debt_pk>/repayment/new/', receivable_views.edit_repayment, name='receivable_repayment_new'),
     path('receivables/<int:debt_pk>/repayment/<int:pk>/edit/', receivable_views.edit_repayment, name='receivable_repayment_edit'),
     path('data/', views.data_tools, name='data_tools'),

@@ -75,7 +75,8 @@ def seed():
 
     receivable = Receivable.objects.create(debtor='Example borrower', description='Shared travel advance',
                                             principal_cents=12000, opened_on=SAMPLE_DATE-timedelta(days=15),
-                                            due_on=SAMPLE_DATE+timedelta(days=7))
+                                            due_on=SAMPLE_DATE+timedelta(days=7), repayment_frequency="weekly",
+                                          repayment_first_on=SAMPLE_DATE-timedelta(days=8), repayment_installment_cents=4000)
     ReceivableRepayment.objects.create(receivable=receivable, amount_cents=4500,
                                        received_on=SAMPLE_DATE-timedelta(days=2))
     groceries = SpendingCategory.objects.create(name='Groceries')

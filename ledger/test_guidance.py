@@ -107,7 +107,7 @@ class GuidancePageTests(TestCase):
         debt = DebtPlan.objects.create(account=card, kind=DebtKind.REVOLVING)
         receivable = Receivable.objects.create(debtor='Fictional borrower', principal_cents=1000)
         pages = [
-            ('receivable_new',), ('receivable_repayment_new', receivable.pk), ('account_new',), ('definition_new',), ('obligation_new',), ('promotion_new', card.pk),
+            ('receivable_new',), ('receivable_repayment_new', receivable.pk), ('receivable_schedule', receivable.pk), ('account_new',), ('definition_new',), ('obligation_new',), ('promotion_new', card.pk),
             ('statement_new', card.pk), ('income_new',), ('income_receive', income.pk, income.first_on.isoformat()),
             ('savings_transfer_new',), ('transaction_new',), ('transaction_type_new',), ('classification_new', 'rule'),
             ('classification_new', 'category'), ('budget_new',), ('debt_new',), ('quote_new', debt.pk), ('agent_new',),
