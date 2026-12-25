@@ -203,6 +203,8 @@ def prepare_change(grant, operation, args, apply=False):
             raise ValidationError('A possible duplicate exists on this date. Submit it as an import for review.')
         if apply:
             item.save()
+            from .receivable_links import record_loan_transaction
+            record_loan_transaction(item)
         return None, transaction_record(item)
 
     if operation == 'set_category':

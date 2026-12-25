@@ -24,6 +24,7 @@ def repayment_pair(first, second, *, require_close=True):
     if (funding.account.kind in CASH_ACCOUNT_KINDS and funding.kind in FUNDING_KINDS
             and card.account.kind == AccountKind.CREDIT and card.kind == TransactionKind.CARD_PAYMENT
             and not funding.obligation_links and not card.obligation_links
+            and not funding.has_loan_link and not card.has_loan_link and not funding.is_outgoing_loan
             and not funding.receipt_id and not card.receipt_id and not card.payment_id
             and (not funding.payment_id or funding.payment.destination_id == card.account_id)
             and funding.counterparty_id in (None, card.account_id)
@@ -89,7 +90,8 @@ class TransferMatch:
 def merge_match(entry, other):
     if (entry.pk == other.pk or entry.amount_cents != other.amount_cents or entry.kind not in MERGE_KINDS
             or entry.receipt_id or other.receipt_id or (entry.payment_id and other.payment_id)
-            or entry.obligation_links or other.obligation_links):
+            or entry.obligation_links or other.obligation_links
+            or entry.has_loan_link or other.has_loan_link or entry.is_outgoing_loan or other.is_outgoing_loan):
         return None
     if entry.account_id == other.account_id:
         if (entry.kind != other.kind or not entry.counterparty_id or entry.counterparty_id != other.counterparty_id):

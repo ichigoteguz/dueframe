@@ -19,7 +19,11 @@ def available_types(keep='', include_archived=False):
 
     result = []
     for kind, label in TransactionKind.choices:
-        if include_archived or kind not in archived or kind in kept:
+        legacy_loan = kind == TransactionKind.LOAN_GIVEN and any(
+            item.kind == TransactionKind.EXPENSE and item.name.strip().casefold() == 'outgoing loan' and not item.archived
+            for item in custom
+        )
+        if (include_archived or kind not in archived or kind in kept) and (not legacy_loan or include_archived or kind in kept):
             result.append({'value': kind, 'label': label, 'kind': kind})
         result.extend(options(item for item in custom if item.kind == kind and item.under_builtin))
     for root in (item for item in custom if not item.parent_id and not item.under_builtin):

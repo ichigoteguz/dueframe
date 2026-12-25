@@ -33,7 +33,7 @@ DATA_MODELS = (Institution, CustomAccountKind, Account, BankAccountMapping, Inco
                ImportBatch, ImportBinding, ImportEntry, SpendingCategory, TransactionType, ArchivedTransactionKind,
                ClassificationRule, ResolvedImportPattern, TransactionEntry, TransactionPaymentLink,
                MonthlyBudget, BalanceSnapshot, DebtPlan, PayoffQuote, StatementImport, StatementImportRow, Receivable, ReceivableRepayment)
-JSON_VERSION = 13
+JSON_VERSION = 14
 BACKUP_VERSION = 2
 
 
@@ -224,6 +224,8 @@ def restore_backup(path):
                                          (timezone.now().isoformat(sep=' '),))
                     if restored.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ledger_reminderpreferences'").fetchone():
                         restored.execute('UPDATE ledger_reminderpreferences SET ntfy_enabled = 0')
+                    if restored.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ledger_bankrefreshschedule'").fetchone():
+                        restored.execute('UPDATE ledger_bankrefreshschedule SET enabled = 0, notify_enabled = 0')
                     if restored.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='ledger_bankrefresh'").fetchone():
                         restored.execute('DELETE FROM ledger_bankrefresh WHERE completed_at IS NULL')
                     restored.commit()

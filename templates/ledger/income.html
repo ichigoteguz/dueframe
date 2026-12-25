@@ -9,22 +9,24 @@
   {{ paycheck_source_form.paycheck_source.as_field_group }}
   <button class="button secondary" type="submit">Save paycheck source</button>
 </form>
-<div class="card-grid income-schedules">
+<div class="card-grid income-schedules" id="income-sources">
 {% for schedule in schedules %}
-  <article class="panel data-card">
-    <div class="card-title"><h2>{{ schedule }}</h2><a href="{% url 'income_edit' schedule.pk %}" aria-label="Edit {{ schedule }}">Edit</a></div>
-    <p>{{ schedule.account }} · {{ schedule.get_frequency_display }}</p>
-    {% if schedule.participates_in_savings_transfers %}<p class="quiet">Included in automatic savings transfers</p>{% endif %}
-    <dl class="account-stats">
-      <div><dt>Expected net deposit</dt><dd>{{ schedule.net_cents|money }}</dd></div>
-      <div><dt>First deposit</dt><dd>{{ schedule.first_on|date:'M j, Y' }}</dd>{% if schedule.ends_on %}<small>Through {{ schedule.ends_on|date:'M j, Y' }}</small>{% endif %}</div>
-    </dl>
-    {% if not schedule.active %}<span class="status neutral">Paused</span>{% elif not schedule.account.active %}<span class="status amber">Deposit account inactive</span>{% endif %}
-  </article>
+  {% include 'ledger/income_source_card.html' %}
 {% empty %}
-  <p class="empty standalone">Add an income source to project your next paycheck or another deposit.</p>
+  <p class="empty standalone">No active income sources. Add a source or restore an archived one.</p>
 {% endfor %}
 </div>
+{% if archived_schedules %}
+<details class="panel income-schedules income-archive" id="archived-income">
+  <summary>Archived / paused income sources ({{ archived_schedules|length }})</summary>
+  <p class="quiet">Archived sources are hidden from active income, payday selection and forecasts. Their previous deposits and transactions are retained.</p>
+  <div class="card-grid">
+  {% for schedule in archived_schedules %}
+    {% include 'ledger/income_source_card.html' %}
+  {% endfor %}
+  </div>
+</details>
+{% endif %}
 <section class="panel income-schedules" id="savings-transfers">
   <div class="panel-head"><h2>Savings transfers {% help_tip 'plan_savings' %}</h2><a class="button secondary compact" href="{% url 'savings_transfer_new' %}">Add savings transfer</a></div>
   <ul class="event-list">

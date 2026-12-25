@@ -4,7 +4,8 @@ from django.db.models import Q
 
 from .forms import MoneyFormMixin, MonthField, currency, day_input
 from .models import (CASH_ACCOUNT_KINDS, INFLOW_KINDS, Account, AccountKind, ClassificationRule, DebtPlan, MonthlyBudget,
-                     PayoffQuote, SpendingCategory, TransactionEntry, TransactionKind)
+                     PayoffQuote, Receivable, ReceivableRepayment, SpendingCategory, TransactionEntry, TransactionKind)
+from .receivable_links import label as debt_label, payment_label
 from .planning import matching_rule
 from .services import dollars
 from .transaction_types import available_types, resolve_type, type_value
@@ -33,6 +34,14 @@ class TransactionForm(MoneyFormMixin, forms.ModelForm):
     amount = currency('Amount', minimum='0.01', required=True)
     money_fields = {'amount': 'amount_cents'}
     kind = forms.ChoiceField(label='Type', required=False)
+    loan_receivable = forms.ModelChoiceField(queryset=Receivable.objects.none(), required=False,
+        label='Link existing receivable',
+        help_text='For outgoing loans, leave blank to automatically create a receivable; choose an existing receivable to link instead. For incoming loan repayments, pick the receivable to record a payment.')
+    loan_new_record = forms.BooleanField(required=False, label='Create a new receivable',
+        help_text='Only use this if the previously unlinked loan record should remain separate. Otherwise select the existing record.')
+    loan_repayment = forms.ModelChoiceField(queryset=ReceivableRepayment.objects.none(), required=False,
+        label='Link an already recorded repayment',
+        help_text='For incoming loan repayments already recorded in Money owed to you, choose the existing payment instead of recording it again.')
 
     class Meta:
         model = TransactionEntry
@@ -45,6 +54,17 @@ class TransactionForm(MoneyFormMixin, forms.ModelForm):
     def __init__(self, *args, source=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.source = source
+        if not self.instance.loan_link_detached or self.instance.has_loan_link or source:
+            self.fields.pop('loan_new_record')
+        if self.instance.has_loan_link or source:
+            self.fields.pop('loan_receivable')
+            self.fields.pop('loan_repayment')
+        else:
+            self.fields['loan_receivable'].queryset = Receivable.objects.all()
+            self.fields['loan_receivable'].label_from_instance = debt_label
+            self.fields['loan_repayment'].queryset = ReceivableRepayment.objects.filter(
+                voided=False, source_transaction__isnull=True).select_related('receivable')
+            self.fields['loan_repayment'].label_from_instance = payment_label
         self.original_type = type_value(self.instance) if self.instance.pk else ''
         self.linked_obligations = bool(self.instance.obligation_links)
         self.fixed_kind = source.kind if source and source.fixed_kind else self.instance.kind if self.linked_obligations else ''
@@ -95,6 +115,11 @@ class TransactionForm(MoneyFormMixin, forms.ModelForm):
         if data.get('kind') and self.source and ((data['kind'] in INFLOW_KINDS) != (self.source.kind in INFLOW_KINDS)):
             self.add_error('kind', 'Choose a transaction type with the same direction as the linked record.')
         counterparty = data.get('counterparty')
+        if (data.get('kind') == TransactionKind.LOAN_GIVEN or
+                (data.get('kind') == TransactionKind.EXPENSE and self.instance.custom_type_id
+                 and self.instance.custom_type.name.strip().casefold() == 'outgoing loan')):
+            if self.source or counterparty:
+                self.add_error(None, 'An outgoing personal loan cannot be linked to a separate payment or account.')
         if (not self.source and data.get('kind') == TransactionKind.CARD_PAYMENT and account and counterparty
                 and account.kind == AccountKind.CREDIT and counterparty.kind in CASH_ACCOUNT_KINDS):
             data['account'], data['counterparty'] = counterparty, account

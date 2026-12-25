@@ -19,7 +19,8 @@ PAYMENT_KINDS = frozenset(payment_kind(Account(kind=kind)) for kind in AccountKi
 
 def linkable_transactions():
     return TransactionEntry.objects.filter(payment__isnull=True, receipt__isnull=True, linked_payments__isnull=True,
-                                           kind__in=PAYMENT_KINDS)
+                                           kind__in=PAYMENT_KINDS, originated_receivable__isnull=True,
+                                           receivable_repayment__isnull=True).exclude(kind='expense', custom_type__name__iexact='outgoing loan')
 
 
 def destination_matches(entry, destination):
@@ -112,6 +113,8 @@ class RecordedPaymentsForm(forms.Form):
 @transaction.atomic
 def save_obligation_links(entry, destination, form):
     # The caller validates inside an immediate database transaction, including any existing links and balances.
+    if entry.has_loan_link or entry.is_outgoing_loan:
+        raise ValidationError('A personal loan transaction cannot also be an obligation payment.')
     if isinstance(form, AllocateObligationsForm):
         payment = record_payment(Payment(funding=entry.account, destination=destination,
                                          amount_cents=entry.amount_cents, state=PaymentState.POSTED,

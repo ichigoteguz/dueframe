@@ -155,6 +155,8 @@ input, select, textarea { min-width: 0; }
 .metric small { font-size: .58em; font-weight: 600; letter-spacing: 0; }
 .metric span { font-size: .79rem; color: var(--muted); }
 .metric progress { accent-color: var(--green); width: 100%; height: 8px; margin-top: .34rem; }
+.bank-refresh-status progress { accent-color: var(--green); width: 100%; height: 10px; }
+[data-bank-refresh-live] { margin-bottom: 17px; }
 .dashboard-grid { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; }
 .dashboard-grid > * { min-width: 0; }
 .cash-flow-panels { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
@@ -162,6 +164,8 @@ input, select, textarea { min-width: 0; }
 .type-dialog::backdrop { background: rgb(0 0 0 / .55); }
 .cash-flow-panels summary { padding: .85rem 19px; }
 .income-schedules { margin-bottom: 15px; }
+.income-archive > summary { padding: .85rem 1.2rem; font-weight: 650; }
+.income-archive > .card-grid { padding: 0 1.2rem 1.2rem; }
 #paycheck-source { margin-bottom: 15px; align-items: center; }
 #paycheck-source select { flex: 1 1 16rem; max-width: min(100%, 28rem); }
 .cash-flow-panels .account-stats { grid-template-columns: repeat(auto-fit, minmax(min(14rem, 100%), 1fr)); }
@@ -225,6 +229,7 @@ td small, th small { display: block; font-weight: 450; }
 .type-filter-options { max-height: min(40vh, 15rem); overflow-y: auto; overscroll-behavior: contain; padding: 0 .25rem; }
 .type-filter-options label { display: flex; min-height: 2rem; padding-block: .2rem; cursor: pointer; }
 .type-filter-options input { flex-shrink: 0; }
+.amount-filter .field { margin-block: .45rem; }
 .totals-visibility { position: relative; }
 .totals-visibility > summary { width: 41px; height: 41px; list-style: none; }
 .totals-visibility > summary::-webkit-details-marker { display: none; }
@@ -552,6 +557,9 @@ h1 .help-trigger svg { width: 23px; height: 23px; }
   .guide-entry summary { padding: .8rem; gap: .55rem; }
   .guide-index { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .2rem .5rem; }
   .filters > label:not(.check-label) { flex: 1 1 12rem; }
+  .transactions-panel .filters { position: relative; }
+  .amount-filter { position: static; }
+  .amount-filter .type-filter-menu { inset-inline-start: 12px; top: calc(100% + .3rem); }
   .form-grid { grid-template-columns: minmax(0, 1fr); }
   .setup-steps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .setup-steps a:last-child { grid-column: 1 / -1; }

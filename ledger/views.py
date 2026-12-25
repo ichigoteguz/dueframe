@@ -718,7 +718,7 @@ def forecast(request):
 
 
 class PaycheckSourceForm(forms.Form):
-    paycheck_source = forms.ModelChoiceField(label='Paycheck source', queryset=IncomeSchedule.objects.all(),
+    paycheck_source = forms.ModelChoiceField(label='Paycheck source', queryset=IncomeSchedule.objects.filter(active=True),
                                             required=False, empty_label='No paycheck source')
 
 
@@ -734,7 +734,8 @@ def income(request):
         messages.success(request, 'Paycheck source saved.')
         return redirect(reverse('income', fragment='paycheck-source'))
     return render(request, 'ledger/income.html', {
-        'schedules': IncomeSchedule.objects.select_related('account'), 'today': today,
+        'schedules': IncomeSchedule.objects.filter(active=True).select_related('account'),
+        'archived_schedules': IncomeSchedule.objects.filter(active=False).select_related('account'), 'today': today,
         'paycheck_source_form': form,
         'upcoming': upcoming_income(today - timedelta(days=30), today + timedelta(days=30)),
         'receipts': IncomeReceipt.objects.select_related('account', 'schedule', 'savings_transfer__destination')[:30],
@@ -749,11 +750,31 @@ def edit_income(request, pk=None):
     schedule = get_object_or_404(IncomeSchedule, pk=pk) if pk else IncomeSchedule(first_on=timezone.localdate())
     form = IncomeScheduleForm(request.POST if request.method == 'POST' else None, instance=schedule)
     if request.method == 'POST' and form.is_valid():
-        form.save()
+        saved = form.save()
+        if not saved.active:
+            TrackerPreferences.objects.filter(paycheck_source=saved).update(paycheck_source=None)
         messages.success(request, 'Income source saved.')
         return redirect('income')
     return render(request, 'ledger/form.html', {'title': 'Edit income source' if pk else 'Add income source',
                                                'back': 'income', 'form': form})
+
+
+@login_required
+@require_POST
+@transaction.atomic
+def change_income_visibility(request, pk):
+    schedule = get_object_or_404(IncomeSchedule, pk=pk)
+    action = request.POST.get('action')
+    if action not in ('archive', 'restore'):
+        return HttpResponse('Choose archive or restore.', status=400)
+    schedule.active = action == 'restore'
+    schedule.save(update_fields=['active'])
+    if not schedule.active:
+        TrackerPreferences.objects.filter(paycheck_source=schedule).update(paycheck_source=None)
+        messages.success(request, 'Income source archived. Previous deposits and transactions are unchanged.')
+    else:
+        messages.success(request, 'Income source restored. Its existing schedule dates are unchanged.')
+    return redirect(reverse('income', fragment='income-sources' if schedule.active else 'archived-income'))
 
 
 @login_required

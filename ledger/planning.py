@@ -74,6 +74,8 @@ def reconciliation_days(entry):
 
 
 def matches_transaction_source(entry, source):
+    if entry.has_loan_link or entry.is_outgoing_loan:
+        return False
     if source.kind == TransactionKind.CARD_PAYMENT:
         funding = TransactionEntry(account=source.account, counterparty_id=source.record.destination_id,
                                    kind=source.kind, posted_on=source.posted_on, amount_cents=source.cents)
