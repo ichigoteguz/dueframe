@@ -8,8 +8,8 @@
   <link rel="icon" href="{% static 'ledger/icon-192.png' %}">
   <link rel="manifest" href="/manifest.webmanifest">
   <script src="{% static 'ledger/theme.js' %}?v=2"></script>
-  <link rel="stylesheet" href="{% static 'ledger/app.css' %}?v=21">
-  <script defer src="{% static 'ledger/app.js' %}?v=14"></script>
+  <link rel="stylesheet" href="{% static 'ledger/app.css' %}?v=22">
+  <script defer src="{% static 'ledger/app.js' %}?v=15"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -47,6 +47,12 @@
 {% endif %}
   <main id="main" class="{% if user.is_authenticated %}main{% else %}public{% endif %}">
     {% if messages %}<div class="notices" aria-live="polite">{% for message in messages %}<div class="notice {{ message.tags }}">{{ message }}</div>{% endfor %}</div>{% endif %}
+    {% if user.is_authenticated %}
+    <aside class="notice bank-review-notice" aria-label="Bank transaction review" data-bank-review-notice="{% url 'bank_review_status' %}"{% if not pending_bank_review_count %} hidden{% endif %}>
+      <span role="status" data-bank-review-message>{{ pending_bank_review_count }} bank transaction{{ pending_bank_review_count|pluralize }} awaiting review.</span>
+      <a class="button secondary compact" href="{% url 'import_history' %}?status=pending">Review transactions</a>
+    </aside>
+    {% endif %}
     {% block content %}{% endblock %}
   </main>
 {% if user.is_authenticated %}</div>{% endif %}

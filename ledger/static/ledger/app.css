@@ -357,6 +357,8 @@ dt { color: var(--muted); font-size: .77rem; }
 .notices { display: grid; gap: .4rem; margin-bottom: 12px; }
 .notice { border-radius: 8px; padding: .65rem .85rem; background: var(--success-bg); color: var(--success-ink); margin: 0 0 .7rem; }
 .notices .notice { margin: 0; }
+.bank-review-notice { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem 1rem; justify-content: space-between; background: var(--warning-bg); color: var(--warning-ink); margin-bottom: 1rem; }
+.bank-review-notice [role="status"] { font-weight: 650; }
 .notice.error { background: var(--danger-bg); color: var(--danger-ink); }
 .source-notes { margin-bottom: 12px; }
 .source-notes ul { margin-top: 0; padding-left: 2rem; }
