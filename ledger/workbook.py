@@ -329,6 +329,7 @@ def import_tracker(binding, entry, previous, submitted):
             for key, value in snapshot(rule, month).items():
                 setattr(item, key, value)
     item.expected_cents = entry['amount'] if kind == 'amount' else None
+    item.expected_history_count = None
     item.confirmed_cents = None
     item.source_unverified = kind == 'amount'
     item.legacy_complete = kind == 'paid'

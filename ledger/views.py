@@ -28,6 +28,7 @@ from .models import (PAYOFF_ACCOUNT_KINDS, Account, AccountKind, Allocation, Bal
                      DepositSavingsTransfer, EVENT_FIELDS, IncomeReceipt, IncomeSchedule, ImportBatch, ImportBinding,
                      ImportEntry, Institution, Obligation, Payment, PaymentState, Promotion, Route, Rule,
                      SavingsTransferRule, TrackerPreferences)
+from .obligation_estimates import estimate_history, history_estimate
 from .navigation import return_location
 from .payoff_views import scheduled_payoff_rule
 from .portability import csv_export, json_export, json_import
@@ -442,6 +443,9 @@ def definitions(request):
     scheduled = Definition.objects.exclude(rules__isnull=True, importbinding__account__deleted_at__isnull=False)
     entries = [(definition, next(iter(definition.rules.all()), None))
                for definition in scheduled.prefetch_related(Prefetch('rules', queryset=Rule.objects.select_related('account')))]
+    for _, rule in entries:
+        if rule and rule.estimate_from_history:
+            rule.history_amount, rule.history_count = history_estimate(estimate_history(rule))
     return render(request, 'ledger/definitions.html', {'entries': entries})
 
 
@@ -456,7 +460,8 @@ def edit_definition(request, pk=None):
     initial = Rule()
     if prior:
         initial = Rule(account=prior.account, funding=prior.funding, active=prior.active, route=prior.route,
-                       expected_cents=prior.expected_cents, dates=prior.dates, end_month=prior.end_month,
+                       expected_cents=prior.expected_cents, estimate_from_history=prior.estimate_from_history,
+                       dates=prior.dates, end_month=prior.end_month,
                        frequency=prior.frequency, first_due_on=prior.first_due_on)
     elif binding:
         initial.account = binding.account
@@ -493,7 +498,9 @@ def edit_definition(request, pk=None):
     payoff_rule = scheduled_payoff_rule(definition) if definition and not reviewing else None
     payoff = active_payoffs().filter(definition=definition, account_id=payoff_rule.account_id).exists() if payoff_rule else False
     payoff_action = payoff_rule and (payoff or payoff_rule.account.kind in PAYOFF_ACCOUNT_KINDS)
+    estimate_amount, estimate_count = history_estimate(estimate_history(prior)) if prior else (None, 0)
     return render(request, 'ledger/form.html', {
+        'recurring_estimate_preview': True, 'estimate_amount': estimate_amount, 'estimate_count': estimate_count,
         'form': form, 'title': 'Review imported schedule' if reviewing else ('Edit recurring obligation' if pk else 'New recurring obligation'),
         'inline_account_form': AccountForm(prefix='new-account') if not pk else None,
         'back': 'definitions', 'source_review': review, 'setup_step': 'schedules' if reviewing else None,
@@ -501,7 +508,7 @@ def edit_definition(request, pk=None):
         'has_early_payoff': payoff,
         'instruction': ('Use a bill or statement to verify the frequency, dates, and any fixed amount. '
                         'Check Active to generate future obligations, or save as inactive if this obligation no longer recurs.')
-                       if reviewing else 'Weekly and every-two-weeks schedules repeat from the first due date. Leave the amount blank for variable bills.',
+                       if reviewing else 'Weekly and every-two-weeks schedules repeat from the first due date. Choose an automatic estimate or enter a manual amount per occurrence.',
     })
 
 
@@ -592,9 +599,10 @@ def resolve_setup_entry(request, pk):
 def keep_setup_amount_unknown(request, pk):
     item = get_object_or_404(review_queues()['amounts'], pk=pk)
     item.expected_cents = item.confirmed_cents = None
+    item.expected_history_count = None
     item.source_unverified = False
     item.edited = True
-    item.save(update_fields=['expected_cents', 'confirmed_cents', 'source_unverified', 'edited'])
+    item.save(update_fields=['expected_cents', 'expected_history_count', 'confirmed_cents', 'source_unverified', 'edited'])
     messages.success(request, 'Amount saved as unknown. The original workbook entry is still available.')
     return redirect('setup_step', step='amounts')
 

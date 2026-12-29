@@ -229,13 +229,15 @@ class RuleForm(MoneyFormMixin, forms.ModelForm):
                                   widget=forms.Select(attrs={'data-recurrence-frequency': True}))
     effective_month = MonthField(label='Start or change month', required=False)
     end_month = MonthField(label='Final billing month', required=False)
-    expected = currency('Fixed amount per occurrence')
+    estimate_from_history = forms.BooleanField(label='Automatically estimate from payment history', required=False,
+        help_text='Average of up to six recent fully paid occurrences. Uncheck to use a manual recurring amount or leave it unknown.')
+    expected = currency('Manual recurring amount per occurrence')
     money_fields = {'expected': 'expected_cents'}
 
     class Meta:
         model = Rule
         fields = ('account', 'funding', 'frequency', 'first_due_on', 'effective_month', 'end_month', 'active',
-                  'route', 'expected')
+                  'route', 'estimate_from_history', 'expected')
         labels = {'account': 'Destination account', 'funding': 'Funding account', 'route': 'Payment route',
                   'first_due_on': 'First due date'}
         widgets = {'first_due_on': day_input()}
@@ -245,12 +247,13 @@ class RuleForm(MoneyFormMixin, forms.ModelForm):
             'end_month': 'Includes this month. Leave blank for an ongoing bill.',
         }
 
-    field_order = ('name', 'account', 'route', 'funding', 'frequency', 'first_due_on', 'expected', 'effective_month',
+    field_order = ('name', 'account', 'route', 'funding', 'frequency', 'first_due_on', 'estimate_from_history', 'expected', 'effective_month',
                    'end_month', 'active')
 
     def __init__(self, *args, definition=None, earliest=None, **kwargs):
         self.earliest = earliest
         super().__init__(*args, **kwargs)
+        self.fields['expected'].help_text = 'Leave blank if unknown. Ignored when automatic estimates are enabled.'
         self.fields['account'].queryset = Account.objects.available(self.instance.account_id)
         self.fields['funding'].queryset = Account.objects.available(self.instance.funding_id)
         for key, (_, label) in EVENT_FIELDS.items():
@@ -295,6 +298,9 @@ class RuleForm(MoneyFormMixin, forms.ModelForm):
 
     def clean(self):
         data = super().clean()
+        if data.get('estimate_from_history'):
+            self.instance.expected_cents = None
+            data['expected'] = None
         frequency = data['frequency'] = data.get('frequency') or self.instance.frequency
         if frequency == Frequency.MONTHLY:
             data['first_due_on'] = None
@@ -348,6 +354,8 @@ class ObligationForm(MoneyFormMixin, forms.ModelForm):
         if self.instance.pk:
             self.fields['account'].disabled = True
             self.fields['billing_month'].disabled = True
+            if self.instance.definition_id:
+                self.fields['expected'].help_text = 'Applies only to this occurrence. Use the recurring obligation settings to change future amounts.'
             if promotional_target is not None:
                 self.money_fields = {name: attr for name, attr in self.money_fields.items() if name != 'target'}
                 self.initial['target'] = dollars(promotional_target)
@@ -360,6 +368,8 @@ class ObligationForm(MoneyFormMixin, forms.ModelForm):
 
     def clean(self):
         data = super().clean()
+        if 'expected' in self.changed_data:
+            self.instance.expected_history_count = None
         if data.get('verify_amount') and data.get('confirmed') is None:
             self.add_error('confirmed', 'Enter the amount you verified.')
         return data
