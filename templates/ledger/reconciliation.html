@@ -2,7 +2,7 @@
 {% block title %}Reconcile records · Dueframe{% endblock %}
 {% block content %}
 <header class="page-head">
-  <div><a class="back" href="{{ back_href }}">‹ Transactions</a><h1>Reconcile records {% help_tip 'plan_reconcile' %}</h1><p>Add from a recorded deposit or posted payment, or link a match. Linking uses the source’s posted date.</p></div>
+  <div><a class="back" href="{{ back_href }}">‹ Transactions</a><h1>Reconcile records {% help_tip 'plan_reconcile' %}</h1><p>Match recorded payments and deposits to existing transactions. Review bank matches before creating a new entry.</p></div>
 </header>
 <section class="panel">
   <div class="panel-head">{% include 'ledger/report_month.html' %}</div>
@@ -22,31 +22,50 @@
     </table>
   </div>
   {% else %}<p class="empty standalone">No merge candidates for this month.</p>{% endif %}
+  <div class="panel-head"><div><h2>Link a transaction to obligations</h2><p>Only potential obligation links are shown by default. Ordinary bank imports need no second review. You can also link an obligation directly from Transactions.</p></div>
+    <a href="?month={{ current|date:'Y-m' }}{{ month_query }}{% if not show_all_linkable %}&amp;all_linkable=yes{% endif %}">{% if show_all_linkable %}Show suggested only{% else %}Show all eligible{% endif %}</a></div>
   {% if obligation_link_page %}
-  <div class="panel-head"><h2>Link a transaction to obligations</h2></div>
   <ul class="allocation-list">
     {% for entry in obligation_link_page %}
     <li><a href="{% url 'transaction_obligations' entry.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ entry.description }}</a><span>{{ entry.posted_on|date:'M j' }} · {{ entry.amount_cents|money }}</span></li>
     {% endfor %}
   </ul>
   {% if obligation_link_page.has_other_pages %}<nav class="pagination" aria-label="Transactions to link">
-    {% if obligation_link_page.has_previous %}<a href="?month={{ current|date:'Y-m' }}{{ month_query }}&amp;link_page={{ obligation_link_page.previous_page_number }}">‹ Previous</a>{% endif %}
+    {% if obligation_link_page.has_previous %}<a href="?month={{ current|date:'Y-m' }}{{ link_query }}&amp;link_page={{ obligation_link_page.previous_page_number }}">‹ Previous</a>{% endif %}
     <span>Page {{ obligation_link_page.number }} of {{ obligation_link_page.paginator.num_pages }}</span>
-    {% if obligation_link_page.has_next %}<a href="?month={{ current|date:'Y-m' }}{{ month_query }}&amp;link_page={{ obligation_link_page.next_page_number }}">Next ›</a>{% endif %}
+    {% if obligation_link_page.has_next %}<a href="?month={{ current|date:'Y-m' }}{{ link_query }}&amp;link_page={{ obligation_link_page.next_page_number }}">Next ›</a>{% endif %}
   </nav>{% endif %}
   {% endif %}
   <div class="panel-head"><h2>Unreconciled records {% help_tip 'plan_unreconciled' %}</h2></div>
   <div class="payment-list">
-  {% for source, candidates in rows %}
+  {% for source, candidates, bank_candidates in rows %}
     <article class="payment-item">
       <div class="card-title"><div><h2>{{ source.description }}</h2><p>{{ source.posted_on|date:'M j, Y' }} · {{ source.account }}</p></div><div class="payment-total"><strong>{{ source.cents|money }}</strong><span class="status neutral">{{ source.type|capfirst }}</span></div></div>
+      {% if bank_candidates %}
+      <p>Possible existing bank transactions — check the posted date, account and saved classification.</p>
+      {% for match in bank_candidates %}
+        <div class="notice">
+          <strong>{{ match.entry.description }}</strong> · {{ match.entry.posted_on|date:'M j, Y' }} · {{ match.entry.account }} · {{ match.entry.type_label }}{% if match.entry.category %} · {{ match.entry.category }}{% endif %}
+          {% if match.date_change or match.account_change %}<div>Tracker correction:{% if match.date_change %} posted date will use the bank date ({{ match.gap }} day{{ match.gap|pluralize }} difference).{% endif %}{% if match.account_change %} Funding account will change to {{ match.entry.account }}.{% endif %}</div>{% endif %}
+          {% if match.can_link %}
+          <form method="post" action="{% url 'transaction_link' source.type source.record.pk %}?next={{ request.get_full_path|urlencode:'' }}">
+            {% csrf_token %}<input type="hidden" name="entry" value="{{ match.entry.pk }}">
+            <label class="check-label"><input type="checkbox" name="confirm_bank_match" value="yes" required> This is the same payment or deposit.</label>
+            <button class="button primary compact" type="submit">Link existing bank transaction</button>
+          </form>
+          {% else %}<p>Review this transaction's type or existing payment details before linking. <a href="{% url 'transaction_edit' match.entry.pk %}?next={{ request.get_full_path|urlencode:'' }}">Review transaction</a></p>{% endif %}
+        </div>
+      {% endfor %}
+      {% endif %}
       {% if candidates %}
+      <p>Manual and receiving-side card matches use the tracker posting date.</p>
       <form method="post" class="payment-update" action="{% url 'transaction_link' source.type source.record.pk %}?next={{ request.get_full_path|urlencode:'' }}">
         {% csrf_token %}
         <label>Matching transaction <select name="entry" required><option value="">Choose an entry</option>{% for entry in candidates %}<option value="{{ entry.pk }}">{{ entry.description }} · {{ entry.posted_on|date:'M j' }} · {{ entry.account }} · {{ entry.type_label }}</option>{% endfor %}</select></label>
         <button class="button primary compact" type="submit">Link transaction</button>
       </form>
-      {% else %}<a class="button secondary compact" href="{% url 'transaction_from_source' source.type source.record.pk %}?next={{ request.get_full_path|urlencode:'' }}">Add from record</a>{% endif %}
+      {% elif not bank_candidates %}<p>No existing match found. Add only if there is no imported transaction for this record.</p><a class="button secondary compact" href="{% url 'transaction_from_source' source.type source.record.pk %}?next={{ request.get_full_path|urlencode:'' }}">Add from record</a>{% endif %}
+      {% if candidates or bank_candidates %}<details><summary>None of these are the same transaction?</summary><a href="{% url 'transaction_from_source' source.type source.record.pk %}?distinct=yes&amp;next={{ request.get_full_path|urlencode:'' }}">Add a genuinely separate transaction</a></details>{% endif %}
     </article>
   {% empty %}<p class="empty standalone">No unreconciled records for this month.</p>{% endfor %}
   </div>
