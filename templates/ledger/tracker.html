@@ -42,7 +42,7 @@
         <input id="amount-{{ item.pk }}" name="amount" type="number" inputmode="decimal" step=".01" min="0" value="{{ item.confirmed_cents|amount_input }}" placeholder="{% if item.expected_cents is not None %}{{ item.expected_cents|amount_input }}{% else %}Unknown{% endif %}">
         <button type="submit" class="button secondary compact" aria-label="Save amount for {{ item.label }}">Save</button>
       </form>
-      {% if item.source_unverified %}<small>Imported {{ item.expected_cents|money }}</small>{% elif item.confirmed_cents is None and item.expected_cents is not None %}<small>Estimate {{ item.expected_cents|money }}</small>{% endif %}
+      {% if item.source_unverified %}<small>Imported {{ item.expected_cents|money }}</small>{% elif item.confirmed_cents is None and item.expected_history_count is not None %}<small>{% if item.expected_history_count %}Automatic estimate {{ item.expected_cents|money }} · {{ item.expected_history_count }} occurrence{{ item.expected_history_count|pluralize }}{% else %}Automatic estimate unavailable{% endif %}</small>{% elif item.confirmed_cents is None and item.expected_cents is not None %}<small>Estimate {{ item.expected_cents|money }}</small>{% endif %}
     {% endif %}</td>
     <td data-label="Remaining">{{ state.remaining|money }}{% if state.posted %}<small>{{ state.posted|money }} posted</small>{% endif %}</td>
     <td data-label="Status"><span class="status {{ state.tone }}">{{ state.label }}</span>{% if state.overdue and state.label != 'Overdue' %}<small class="warning-text">Past due</small>{% endif %}</td>

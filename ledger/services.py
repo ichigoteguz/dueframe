@@ -9,6 +9,7 @@ from django.db.models import F, OuterRef, Prefetch, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
+from .obligation_estimates import estimate_history, history_estimate
 from .models import (AccountKind, Allocation, Definition, EarlyPayoff, EVENT_FIELDS, Frequency, Obligation, Payment, PaymentState,
                      Promotion, PromotionKind, Route, Rule)
 
@@ -73,14 +74,18 @@ def occurrences_for(rule, month):
         first += timedelta(days=interval)
 
 
-def snapshot(rule, month, occurrence=None):
+def snapshot(rule, month, occurrence=None, history=None):
     dates = rule_dates(month, rule.dates) if occurrence is None else dict.fromkeys(field for field, _ in EVENT_FIELDS.values())
     if occurrence is not None:
         dates['due_on'] = occurrence
+    amount, count = rule.expected_cents, None
+    if rule.estimate_from_history:
+        amount, count = history_estimate(estimate_history(rule) if history is None else history,
+                                         month, occurrence, dates['due_on'])
     return {
         'label': rule.definition.name, 'account_id': rule.account_id,
         'funding_id': rule.funding_id or rule.account.default_funding_id,
-        'route': rule.route, 'expected_cents': rule.expected_cents, 'retired': False,
+        'route': rule.route, 'expected_cents': amount, 'expected_history_count': count, 'retired': False,
         **dates,
     }
 
@@ -116,6 +121,7 @@ def generate_through(end):
     payoffs = {(definition, account): posted_on for definition, account, posted_on in
                active_payoffs().filter(definition_id__in=groups).values_list('definition_id', 'account_id', 'payment__posted_on')}
     missing = []
+    histories = {}
     for definition_id, rules in groups.items():
         month = rules[0].effective_month
         index = 0
@@ -127,12 +133,39 @@ def generate_through(end):
                 paid_on = payoffs.get((definition_id, rule.account_id))
                 for occurrence in occurrences_for(rule, month):
                     if (definition_id, month, occurrence) not in existing:
-                        values = snapshot(rule, month, occurrence)
+                        if rule.estimate_from_history and rule.pk not in histories:
+                            histories[rule.pk] = estimate_history(rule)
+                        values = snapshot(rule, month, occurrence, histories.get(rule.pk))
                         if paid_on is None or (values['due_on'] or occurrence or month) <= paid_on:
                             missing.append(Obligation(definition_id=definition_id, billing_month=month,
                                                       occurrence_on=occurrence, **values))
             month = shift_month(month, 1)
     Obligation.objects.bulk_create(missing)
+
+    # The tracker pre-generates future months. Recalculate only pristine automatic
+    # expectations, never recorded/confirmed, imported or manually edited data.
+    current = month_of(timezone.localdate())
+    auto_defs = [definition_id for definition_id, rules in groups.items()
+                 if any(rule.estimate_from_history for rule in rules)]
+    auto_items = Obligation.objects.filter(
+        definition_id__in=auto_defs, billing_month__range=(current, end), expected_history_count__isnull=False,
+        edited=False, import_protected=False, allocations__isnull=True, card_statement__isnull=True,
+        confirmed_cents__isnull=True, minimum_cents__isnull=True, interest_target_cents__isnull=True,
+        not_applicable=False, legacy_complete=False, source_unverified=False, retired=False,
+    )
+    changed = []
+    for item in auto_items:
+        effective = next((rule for rule in reversed(groups[item.definition_id])
+                          if rule.effective_month <= item.billing_month), None)
+        if not applies(effective, item.billing_month) or not effective.estimate_from_history:
+            continue
+        if effective.pk not in histories:
+            histories[effective.pk] = estimate_history(effective)
+        amount, count = history_estimate(histories[effective.pk], item.billing_month, item.occurrence_on, item.due_on)
+        if (item.expected_cents, item.expected_history_count) != (amount, count):
+            item.expected_cents, item.expected_history_count = amount, count
+            changed.append(item)
+    Obligation.objects.bulk_update(changed, ['expected_cents', 'expected_history_count'])
 
 
 @transaction.atomic
@@ -141,10 +174,13 @@ def refresh_future(definition, current_month):
                                         edited=False, import_protected=False, allocations__isnull=True,
                                         card_statement__isnull=True))
     rules = list(definition.rules.select_related('definition', 'account'))
+    histories = {}
     for item in future:
         effective = next((rule for rule in rules if rule.effective_month <= item.billing_month), None)
         if applies(effective, item.billing_month) and item.occurrence_on in occurrences_for(effective, item.billing_month):
-            values = snapshot(effective, item.billing_month, item.occurrence_on)
+            if effective.estimate_from_history and effective.pk not in histories:
+                histories[effective.pk] = estimate_history(effective)
+            values = snapshot(effective, item.billing_month, item.occurrence_on, histories.get(effective.pk))
             for field, value in values.items():
                 setattr(item, field, value)
             item.save(update_fields=values.keys())
@@ -328,7 +364,11 @@ class Position:
 
     @property
     def estimated(self):
-        return self.target_source in ('estimate', 'promotion', 'recorded_promotion')
+        return self.target_source in ('estimate', 'automatic_estimate', 'promotion', 'recorded_promotion')
+
+    @property
+    def automatic_estimate(self):
+        return self.target_source == 'automatic_estimate'
 
 
 def position(item, today, promotional_targets=None):
@@ -337,7 +377,8 @@ def position(item, today, promotional_targets=None):
     if promotional_targets is None:
         promotional_targets = promotional_interest_targets([item], today)
     target = item.confirmed_cents if item.confirmed_cents is not None else item.expected_cents
-    source = 'confirmed' if item.confirmed_cents is not None else 'estimate'
+    source = ('confirmed' if item.confirmed_cents is not None else
+              'automatic_estimate' if item.expected_history_count is not None else 'estimate')
     statement = getattr(item, 'card_statement', None)
     if statement and statement.interest_saving_cents is not None:
         target, source = statement.interest_saving_cents, 'statement'
@@ -360,10 +401,10 @@ def position(item, today, promotional_targets=None):
                         target_source=source)
     if getattr(item, 'early_payoff_on', None) and (balance != 0 or not posted):
         return Position('Paid off', 'green', posted, target, 0, True, target_source=source)
-    if item.source_unverified and source in ('estimate', 'confirmed'):
+    if item.source_unverified and source in ('estimate', 'automatic_estimate', 'confirmed'):
         return Position('Imported · review', 'amber', posted, target, None, False)
     if balance == 0:
-        closed = bool(posted or source != 'estimate')
+        closed = bool(posted or source not in ('estimate', 'automatic_estimate'))
         status = 'Paid' if posted else ('No payment due' if closed else 'Estimate · check amount')
         return Position(status, 'green' if closed else 'neutral', posted, target, 0, closed, target_source=source)
     states = {a.payment.state for a in allocations}
@@ -492,6 +533,7 @@ def dated_obligation_events(positions, enabled):
                     'kind': kind, 'type': label, 'item': item,
                     'remaining': state.remaining if open_payment else None,
                     'amount_unknown': open_payment and state.remaining is None,
+                    'automatic_estimate': open_payment and state.automatic_estimate,
                 }
 
 

@@ -12,7 +12,7 @@
 {% if unassigned %}
 <details class="panel">
   <summary>{{ unassigned|length }} unassigned cash outflow{{ unassigned|pluralize }}</summary>
-  <ul class="event-list">{% for label, reason, href in unassigned %}<li><div class="event-name"><a href="{{ href }}">{{ label }}</a><small>{{ reason }}</small></div></li>{% endfor %}</ul>
+  <ul class="event-list">{% for label, reason, href in unassigned %}<li><div class="event-name"><a href="{{ href|with_origin:request.get_full_path }}">{{ label }}</a><small>{{ reason }}</small></div></li>{% endfor %}</ul>
 </details>
 {% endif %}
 {% for report in reports %}
@@ -33,14 +33,14 @@
     {% if report.opening is None %}<p class="notice">Enter a current cleared balance and its date to project this account’s running balance.</p>{% endif %}
     {% if report.stale %}<p class="notice">The last balance is more than 7 days old. Update it to include activity that hasn’t been recorded here.</p>{% endif %}
     {% if report.unknown %}<p class="notice">{{ report.unknown }} expected item{{ report.unknown|pluralize }} with an unknown amount. These amounts are excluded from the running balance.</p>{% endif %}
-    {% if report.issues %}<ul class="allocation-list">{% for label, reason, href in report.issues %}<li><a href="{{ href }}">{{ label }}</a><span>{{ reason }}</span></li>{% endfor %}</ul>{% endif %}
+    {% if report.issues %}<ul class="allocation-list">{% for label, reason, href in report.issues %}<li><a href="{{ href|with_origin:request.get_full_path }}">{{ label }}</a><span>{{ reason }}</span></li>{% endfor %}</ul>{% endif %}
   </div>
   {% if report.rows %}
   <div class="table-scroll">
     <table>
       <thead><tr><th scope="col">Date</th><th scope="col">Activity</th><th scope="col">Amount</th><th scope="col">Before deposit</th><th scope="col">Balance after</th></tr></thead>
       <tbody>{% for flow, before, after in report.rows %}
-        <tr><td>{{ flow.on|date:'M j' }}</td><th scope="row"><a href="{{ flow.href }}">{{ flow.label }}</a>{% if flow.income %} <span class="status blue">Expected deposit</span>{% elif flow.transfer %} <span class="status blue">Savings transfer</span>{% elif flow.estimated %} <span class="status neutral">Estimate</span>{% endif %}</th><td>{% if flow.cents is None %}Unknown{% else %}{{ flow.cents|money }}{% endif %}</td><td>{% if flow.income %}{{ before|money }}{% else %}—{% endif %}</td><td>{{ after|money }}</td></tr>
+        <tr><td>{{ flow.on|date:'M j' }}</td><th scope="row"><a href="{{ flow.href|with_origin:request.get_full_path }}">{{ flow.label }}</a>{% if flow.income %} <span class="status blue">Expected deposit</span>{% elif flow.transfer %} <span class="status blue">Savings transfer</span>{% elif flow.automatic_estimate %} <span class="status neutral">{% if flow.cents is None %}Automatic estimate unavailable{% else %}Automatic estimate{% endif %}</span>{% elif flow.estimated %} <span class="status neutral">Estimate</span>{% endif %}</th><td>{% if flow.cents is None %}Unknown{% else %}{{ flow.cents|money }}{% endif %}</td><td>{% if flow.income %}{{ before|money }}{% else %}—{% endif %}</td><td>{{ after|money }}</td></tr>
       {% endfor %}</tbody>
     </table>
   </div>

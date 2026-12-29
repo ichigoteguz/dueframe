@@ -8,7 +8,7 @@ from django.test import RequestFactory, SimpleTestCase, TestCase, override_setti
 from django.urls import reverse
 
 from .models import (
-    Account, AccountKind, DebtKind, DebtPlan, Obligation, Receivable,
+    Account, AccountKind, DebtKind, DebtPlan, Obligation, Payment, PaymentState, Receivable,
     Route, SpendingCategory, StatementImport, StatementImportRow,
     TransactionEntry, TransactionKind, TransactionType,
 )
@@ -176,3 +176,20 @@ class ReturnNavigationTests(TestCase):
         self.assertEqual(self.client.get(form).context['back_href'], reverse('budgets', query={'month': '2026-10'}))
         self.assertRedirects(self.client.post(form, {'month': '2026-10', 'category': category.pk, 'amount': '50'}),
                              reverse('budgets', query={'month': '2026-10'}))
+
+
+    def test_forecast_links_both_obligation_and_filtered_payment_history_to_window(self):
+        bill = Obligation.objects.create(label='Example forecast bill', account=self.card, funding=self.bank,
+                                         due_on=self.today, billing_month=self.today.replace(day=1),
+                                         route=Route.CASH, confirmed_cents=4000)
+        pending = Payment.objects.create(destination=self.card, funding=self.bank, state=PaymentState.SCHEDULED,
+                                         scheduled_on=self.today, amount_cents=1000)
+        forecast = reverse('forecast', query={'days': 30})
+        edit = self.follow_origin_link(forecast, reverse('obligation_edit', args=[bill.pk]))
+        self.assertRedirects(self.client.post(edit, {'label': bill.label, 'route': Route.CASH, 'confirmed': '40',
+                                                    'due_on': self.today, 'funding': self.bank.pk}), forecast)
+        history = self.follow_origin_link(forecast, reverse('payments'))
+        self.assertEqual(parse_qs(urlsplit(history).query)['state'], ['scheduled'])
+        self.assertEqual(self.client.get(history).context['back_href'], forecast)
+        update = self.follow_origin_link(history, reverse('payment_state', args=[pending.pk]))
+        self.assertRedirects(self.client.post(update, {'state': 'posted', 'event_on': self.today}), history)

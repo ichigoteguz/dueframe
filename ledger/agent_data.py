@@ -126,7 +126,8 @@ def records(grant, args):
         raw = page(queryset, args, lambda item: item)
         raw['records'] = [{'id': item.pk, 'label': item.label, 'due_on': item.due_on,
                            'status': position.label, 'target_cents': position.target,
-                           'remaining_cents': position.remaining, 'estimated': position.estimated}
+                           'remaining_cents': position.remaining, 'estimated': position.estimated,
+                           'automatic_estimate': position.automatic_estimate}
                           for item, position in obligation_positions(raw['records'], today)]
         return raw
     raise ValidationError('Choose a supported record type.')

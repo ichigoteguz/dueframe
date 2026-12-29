@@ -337,6 +337,7 @@ class Rule(models.Model):
     active = models.BooleanField(default=True)
     route = models.CharField(max_length=12, choices=Route, default=Route.UNKNOWN)
     expected_cents = models.PositiveBigIntegerField(null=True, blank=True)
+    estimate_from_history = models.BooleanField(default=False)
     dates = models.JSONField(default=dict, blank=True)
 
     class Meta:
@@ -362,6 +363,8 @@ class Rule(models.Model):
                 raise ValidationError({'first_due_on': 'Enter a date between 1900 and 2200.'})
             if self.end_month and self.first_due_on.replace(day=1) > self.end_month:
                 raise ValidationError({'first_due_on': 'The first due date must be within the schedule.'})
+        if self.estimate_from_history and self.expected_cents is not None:
+            raise ValidationError('Choose either an automatic estimate or a manual recurring amount.')
         if not isinstance(self.dates, dict):
             raise ValidationError({'dates': 'Invalid date rules.'})
         for kind, rule in self.dates.items():
@@ -389,6 +392,8 @@ class Obligation(models.Model):
     generates_on = models.DateField(null=True, blank=True)
     autopay_on = models.DateField(null=True, blank=True)
     expected_cents = models.PositiveBigIntegerField(null=True, blank=True)
+    # None is a manual expectation; zero is automatic with no reliable history yet.
+    expected_history_count = models.PositiveSmallIntegerField(null=True, blank=True, editable=False)
     confirmed_cents = models.PositiveBigIntegerField(null=True, blank=True)
     minimum_cents = models.PositiveBigIntegerField(null=True, blank=True)
     interest_target_cents = models.PositiveBigIntegerField(null=True, blank=True)
