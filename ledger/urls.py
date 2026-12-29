@@ -3,7 +3,7 @@ from django.urls import path, register_converter
 from django.views.generic import TemplateView
 
 from . import agent_mcp, agent_views, bank_views, planning_views, reminder_views, statement_views, transaction_type_views, views
-from . import payoff_views, update_views, receivable_views
+from . import payoff_views, update_views, receivable_views, bank_notices
 
 
 class DigestConverter:
@@ -93,6 +93,7 @@ urlpatterns = [
     path('receivables/<int:debt_pk>/repayment/<int:pk>/edit/', receivable_views.edit_repayment, name='receivable_repayment_edit'),
     path('data/', views.data_tools, name='data_tools'),
     path('data/history/', statement_views.import_history, name='import_history'),
+    path('data/bank/review-status/', bank_notices.bank_review_status, name='bank_review_status'),
     path('data/bank/refresh/', bank_views.queue_bank_refresh, name='bank_refresh'),
     path('data/bank/refresh/status/', bank_views.bank_refresh_status, name='bank_refresh_status'),
     path('data/bank/', bank_views.bank_connection, name='bank_connection'),

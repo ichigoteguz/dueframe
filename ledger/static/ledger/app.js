@@ -362,6 +362,34 @@ if (document.querySelector('[data-bank-refresh-pending]')) {
   window.setTimeout(() => window.location.reload(), 5000);
 }
 
+// Refresh the persistent review notice without reloading or disturbing an open form.
+const bankReviewNotice = document.querySelector('[data-bank-review-notice]');
+if (bankReviewNotice) {
+  const message = bankReviewNotice.querySelector('[data-bank-review-message]');
+  let checking = false;
+  async function checkBankReviewNotice() {
+    if (checking || document.visibilityState !== 'visible') return;
+    checking = true;
+    try {
+      const response = await fetch(bankReviewNotice.dataset.bankReviewNotice, {
+        headers: {Accept: 'application/json'}, cache: 'no-store',
+      });
+      if (!response.ok || response.redirected) return;
+      const {count} = await response.json();
+      if (!Number.isSafeInteger(count) || count < 0) return;
+      const label = count + ' bank transaction' + (count === 1 ? '' : 's') + ' awaiting review.';
+      if (message.textContent !== label) message.textContent = label;
+      bankReviewNotice.hidden = count === 0;
+    } catch {
+      // Keep the last verified notice if the network is temporarily unavailable.
+    } finally {
+      checking = false;
+    }
+  }
+  window.setInterval(checkBankReviewNotice, 60000);
+  document.addEventListener('visibilitychange', checkBankReviewNotice);
+}
+
 if ('serviceWorker' in navigator && window.isSecureContext) {
   navigator.serviceWorker.register('/sw.js').catch(() => {
     // Payment tracking stays available when the browser disables service workers.

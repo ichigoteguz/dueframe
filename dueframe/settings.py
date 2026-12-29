@@ -85,6 +85,7 @@ TEMPLATES = [{
     'OPTIONS': {'context_processors': [
         'django.template.context_processors.request', 'django.contrib.auth.context_processors.auth',
         'django.contrib.messages.context_processors.messages',
+        'ledger.bank_notices.bank_review_notice',
     ]},
 }]
 WSGI_APPLICATION = 'dueframe.wsgi.application'
