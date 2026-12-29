@@ -10,7 +10,7 @@
       <li>
         <div class="event-name">
           {% if read_only %}<strong>{{ event.item.label }}</strong>{% else %}<a href="{% url 'obligation_edit' event.item.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ event.item.label }}</a>{% endif %}
-          <small>{{ event.type }}</small>
+          <small>{{ event.type }}{% if event.automatic_estimate %} · Automatic estimate{% endif %}</small>
         </div>
         {% if event.remaining is not None %}<span class="event-value">{{ event.remaining|money }}</span>{% elif event.amount_unknown %}<small>Amount unknown</small>{% endif %}
       </li>

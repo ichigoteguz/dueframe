@@ -30,7 +30,7 @@ FORM_HELP = {
     'RuleForm.frequency': (
         'When does a bill repeat?',
         'Monthly bills use a day and a month offset for each date. Weekly and every-two-weeks bills repeat from the first due date. '
-        'The fixed amount applies to each occurrence. The final billing month includes its remaining dates.',
+        'The manual recurring amount applies to each occurrence; automatic estimates average up to six completed occurrences. The final billing month includes its remaining dates.',
         (('calendar', 'See dates on Calendar'),),
     ),
     'route': (
