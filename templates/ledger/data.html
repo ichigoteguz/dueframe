@@ -4,11 +4,11 @@
 {% block content %}
 <header class="page-head"><div><p class="kicker">Data management</p><h1>Import &amp; export {% help_tip 'import_flow' %}</h1></div></header>
 <div class="dashboard-grid data-grid">
-  <section class="panel data-card"><h2>Import History</h2><p>Review imports from bank connections, PDF statements, and agents.</p><a class="button primary" href="{% url 'import_history' %}">Open Import History</a></section>
-  <section class="panel data-card"><h2>PDF statements</h2><p>Preview transactions and statement details from a downloaded PDF.</p><a class="button secondary" href="{% url 'statement_imports' %}">Import PDF statement</a></section>
-  <section class="panel data-card"><h2>Agent access</h2><p>Manage permissions, review proposed changes, and see what agents have changed.</p><a class="button secondary" href="{% url 'agents' %}">Manage agents</a></section>
-  <section class="panel data-card"><h2>Bank connections</h2><p>Preview and review posted transactions through Plaid’s free Trial plan.</p><a class="button secondary" href="{% url 'bank_connection' %}">Bank connections</a></section>
-  {% if recent_imports %}<section class="panel data-card"><h2>Archived workbook history</h2><ul>{% for batch in recent_imports %}<li><a href="{% url 'import_review' batch.digest %}">Workbook imported {{ batch.committed_at|date:'M j, Y, g:i a' }}</a></li>{% endfor %}</ul></section>{% endif %}
+  <section class="panel data-card"><h2>Import History</h2><p>Review imports from bank connections, PDF statements, and agents.</p><a class="button primary" href="{% url 'import_history' %}?next={{ request.get_full_path|urlencode:'' }}">Open Import History</a></section>
+  <section class="panel data-card"><h2>PDF statements</h2><p>Preview transactions and statement details from a downloaded PDF.</p><a class="button secondary" href="{% url 'statement_imports' %}?next={{ request.get_full_path|urlencode:'' }}">Import PDF statement</a></section>
+  <section class="panel data-card"><h2>Agent access</h2><p>Manage permissions, review proposed changes, and see what agents have changed.</p><a class="button secondary" href="{% url 'agents' %}?next={{ request.get_full_path|urlencode:'' }}">Manage agents</a></section>
+  <section class="panel data-card"><h2>Bank connections</h2><p>Preview and review posted transactions through Plaid’s free Trial plan.</p><a class="button secondary" href="{% url 'bank_connection' %}?next={{ request.get_full_path|urlencode:'' }}">Bank connections</a></section>
+  {% if recent_imports %}<section class="panel data-card"><h2>Archived workbook history</h2><ul>{% for batch in recent_imports %}<li><a href="{% url 'import_review' batch.digest %}?next={{ request.get_full_path|urlencode:'' }}">Workbook imported {{ batch.committed_at|date:'M j, Y, g:i a' }}</a></li>{% endfor %}</ul></section>{% endif %}
   <section class="panel data-card">
     <h2>Export records {% help_tip 'export_files' %}</h2>
     <p>Download ledger records as JSON or individual tables as CSV. Exports omit original files and login credentials.</p>

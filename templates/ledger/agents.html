@@ -2,7 +2,7 @@
 {% load guidance %}
 {% block title %}Agent access · Dueframe{% endblock %}
 {% block content %}
-<header class="page-head"><div><a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a><h1>Agent access {% help_tip 'agent_connection' %}</h1><p>Choose which accounts each agent can see, what it can read and which changes it can make.</p></div><a class="button primary" href="{% url 'agent_new' %}">Add an agent</a></header>
+<header class="page-head"><div><a class="back" href="{{ back_href }}">‹ {% if request.GET.next %}Back{% else %}Import &amp; export{% endif %}</a><h1>Agent access {% help_tip 'agent_connection' %}</h1><p>Choose which accounts each agent can see, what it can read and which changes it can make.</p></div><a class="button primary" href="{% url 'agent_new' %}?next={{ request.get_full_path|urlencode:'' }}">Add an agent</a></header>
 <div class="dashboard-grid">
   <section class="panel">
     <div class="panel-head"><h2>Authorized agents</h2></div>
@@ -10,8 +10,8 @@
       <li>
         <div class="event-name"><strong>{{ agent }}</strong><small>{% if agent.oauth_client %}Hosted OAuth{% else %}Local token{% endif %} · {{ agent.accounts.all|length }} account{{ agent.accounts.all|length|pluralize }}{% if agent.future_account_cutoff_id != None and not agent.revoked_at %} selected · Future accounts included{% endif %}</small></div>
         {% if agent.revoked_at %}<span class="status neutral">Revoked</span>{% else %}
-          <a href="{% url 'agent_edit' agent.pk %}">Edit</a>
-          <form method="post" action="{% url 'agent_revoke' agent.pk %}">{% csrf_token %}<button type="submit" class="button secondary compact" data-confirm="Revoke this agent’s access?">Revoke</button></form>
+          <a href="{% url 'agent_edit' agent.pk %}?next={{ request.get_full_path|urlencode:'' }}">Edit</a>
+          <form method="post" action="{% url 'agent_revoke' agent.pk %}?next={{ request.get_full_path|urlencode:'' }}">{% csrf_token %}<button type="submit" class="button secondary compact" data-confirm="Revoke this agent’s access?">Revoke</button></form>
         {% endif %}
       </li>
     {% empty %}<li class="empty">No agents have been authorized.</li>{% endfor %}</ul>
@@ -23,12 +23,12 @@
   <section class="panel">
     <div class="panel-head"><h2>Changes &amp; review {% help_tip 'agent_changes' %}</h2>{% if pending %}<span class="status amber">{{ pending }} awaiting review</span>{% endif %}</div>
     <ul class="event-list">{% for change in page %}
-      <li><div class="event-name"><a href="{% url 'agent_change' change.pk %}">{{ change.grant }} · {{ change.get_state_display }}</a><small>{{ change.submitted_at|date:'M j, Y, g:i a' }} · {{ change.request_id }}</small></div></li>
+      <li><div class="event-name"><a href="{% url 'agent_change' change.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ change.grant }} · {{ change.get_state_display }}</a><small>{{ change.submitted_at|date:'M j, Y, g:i a' }} · {{ change.request_id }}</small></div></li>
     {% empty %}<li class="empty">No agent changes yet.</li>{% endfor %}</ul>
     {% if page.has_other_pages %}<nav class="pagination" aria-label="Agent change pages">
-      {% if page.has_previous %}<a href="?page={{ page.previous_page_number }}">‹ Previous</a>{% endif %}
+      {% if page.has_previous %}<a href="{% querystring page=page.previous_page_number %}">‹ Previous</a>{% endif %}
       <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
-      {% if page.has_next %}<a href="?page={{ page.next_page_number }}">Next ›</a>{% endif %}
+      {% if page.has_next %}<a href="{% querystring page=page.next_page_number %}">Next ›</a>{% endif %}
     </nav>{% endif %}
   </section>
 </div>

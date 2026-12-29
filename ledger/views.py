@@ -341,6 +341,7 @@ def promotions(request, account_pk):
     _, next_payment = linked_promotion_schedule(account, plans, today)
     return render(request, 'ledger/promotions.html', {
         'account': account, 'next_payment': next_payment,
+        'back_href': return_location(request, reverse('accounts')),
         'plans': [(promotion, plan, promotion_payoff(promotion, today, early=True) if promotion.target_on else None)
                   for promotion, plan in plans],
     })
@@ -365,7 +366,7 @@ def edit_promotion(request, account_pk, pk=None):
             promotion.balance_as_of = account.balance_as_of
     prior_balance = promotion.balance_cents
     form = PromotionForm(request.POST if request.method == 'POST' else None, instance=promotion)
-    back_href = reverse('promotions', args=[account.pk])
+    back_href = return_location(request, reverse('promotions', args=[account.pk]))
     if request.method == 'POST' and form.is_valid():
         item = form.save(commit=False)
         if item.balance_cents != prior_balance:
@@ -384,7 +385,8 @@ def edit_promotion(request, account_pk, pk=None):
 def statements(request, account_pk):
     account = get_object_or_404(Account.objects.available(), pk=account_pk, kind=AccountKind.CREDIT)
     page = Paginator(account.statements.select_related('obligation'), 12).get_page(request.GET.get('page'))
-    return render(request, 'ledger/statements.html', {'account': account, 'page': page})
+    return render(request, 'ledger/statements.html', {'account': account, 'page': page,
+                                                       'back_href': return_location(request, reverse('accounts'))})
 
 
 @login_required
@@ -446,7 +448,7 @@ def definitions(request):
     for _, rule in entries:
         if rule and rule.estimate_from_history:
             rule.history_amount, rule.history_count = history_estimate(estimate_history(rule))
-    return render(request, 'ledger/definitions.html', {'entries': entries})
+    return render(request, 'ledger/definitions.html', {'entries': entries, 'back_href': return_location(request)})
 
 
 @login_required
@@ -485,7 +487,7 @@ def edit_definition(request, pk=None):
         refresh_future(definition, current)
         ensure_months()
         messages.success(request, 'Recurring obligation saved.')
-        return redirect('setup_step', step='schedules') if reviewing else redirect('definitions')
+        return redirect('setup_step', step='schedules') if reviewing else redirect(return_location(request, reverse('definitions')))
     review = []
     if binding and not prior:
         sheet, column = binding.source_key.rsplit(':', 1)
@@ -503,7 +505,8 @@ def edit_definition(request, pk=None):
         'recurring_estimate_preview': True, 'estimate_amount': estimate_amount, 'estimate_count': estimate_count,
         'form': form, 'title': 'Review imported schedule' if reviewing else ('Edit recurring obligation' if pk else 'New recurring obligation'),
         'inline_account_form': AccountForm(prefix='new-account') if not pk else None,
-        'back': 'definitions', 'source_review': review, 'setup_step': 'schedules' if reviewing else None,
+        'back': 'definitions', 'back_href': None if reviewing else return_location(request),
+        'source_review': review, 'setup_step': 'schedules' if reviewing else None,
         'early_payoff_href': reverse('definition_payoff', args=[pk], query={'next': request.get_full_path()}) if payoff_action else '',
         'has_early_payoff': payoff,
         'instruction': ('Use a bill or statement to verify the frequency, dates, and any fixed amount. '
@@ -654,7 +657,7 @@ def payments(request):
         history = history.filter(state=chosen)
     page = Paginator(history, 25).get_page(request.GET.get('page'))
     return render(request, 'ledger/payments.html', {'page': page, 'states': PaymentState.choices, 'chosen': chosen,
-                                                    'today': timezone.localdate()})
+                                                    'today': timezone.localdate(), 'back_href': return_location(request)})
 
 
 @login_required
@@ -740,7 +743,7 @@ def income(request):
     if request.method == 'POST' and form.is_valid():
         TrackerPreferences.objects.update_or_create(pk=1, defaults={'paycheck_source': form.cleaned_data['paycheck_source']})
         messages.success(request, 'Paycheck source saved.')
-        return redirect(reverse('income', fragment='paycheck-source'))
+        return redirect(request.get_full_path() + '#paycheck-source')
     return render(request, 'ledger/income.html', {
         'schedules': IncomeSchedule.objects.filter(active=True).select_related('account'),
         'archived_schedules': IncomeSchedule.objects.filter(active=False).select_related('account'), 'today': today,
@@ -762,9 +765,9 @@ def edit_income(request, pk=None):
         if not saved.active:
             TrackerPreferences.objects.filter(paycheck_source=saved).update(paycheck_source=None)
         messages.success(request, 'Income source saved.')
-        return redirect('income')
+        return redirect(return_location(request, reverse('income')))
     return render(request, 'ledger/form.html', {'title': 'Edit income source' if pk else 'Add income source',
-                                               'back': 'income', 'form': form})
+                                               'back': 'income', 'back_href': return_location(request), 'form': form})
 
 
 @login_required
@@ -782,7 +785,7 @@ def change_income_visibility(request, pk):
         messages.success(request, 'Income source archived. Previous deposits and transactions are unchanged.')
     else:
         messages.success(request, 'Income source restored. Its existing schedule dates are unchanged.')
-    return redirect(reverse('income', fragment='income-sources' if schedule.active else 'archived-income'))
+    return redirect(return_location(request, reverse('income', fragment='income-sources' if schedule.active else 'archived-income')))
 
 
 @login_required
@@ -791,7 +794,7 @@ def change_income_visibility(request, pk):
 def edit_savings_transfer(request, pk=None):
     rule = get_object_or_404(SavingsTransferRule, pk=pk) if pk else SavingsTransferRule()
     form = SavingsTransferForm(request.POST if request.method == 'POST' else None, instance=rule)
-    back_href = reverse('income', fragment='savings-transfers')
+    back_href = return_location(request, reverse('income', fragment='savings-transfers'))
     if request.method == 'POST' and form.is_valid():
         form.save()
         messages.success(request, 'Savings transfer saved.')
@@ -828,9 +831,9 @@ def receive_income(request, pk, expected):
             if rule:
                 DepositSavingsTransfer.objects.create(receipt=receipt, destination_id=rule.destination_id, percent=rule.percent)
         messages.success(request, 'Deposit recorded.')
-        return redirect('income')
+        return redirect(return_location(request, reverse('income')))
     return render(request, 'ledger/form.html', {
-        'title': 'Edit deposit' if editing else 'Record deposit', 'back': 'income', 'form': form,
+        'title': 'Edit deposit' if editing else 'Record deposit', 'back': 'income', 'back_href': return_location(request), 'form': form,
         'instruction': f'{schedule} · Expected {expected_on:%b %d, %Y} · {receipt.account}',
     })
 
@@ -848,7 +851,7 @@ def data_tools(request):
             try:
                 count = json_import(raw)
                 messages.success(request, f'Restored {count} data records from JSON.')
-                return redirect('data_tools')
+                return redirect(request.get_full_path())
             except ValidationError as error:
                 form_error(json_upload, error)
     return render(request, 'ledger/data.html', {'json_upload': json_upload,
@@ -881,6 +884,7 @@ def import_review(request, digest):
               for kind in ('paid', 'amount', 'blank', 'unknown')}
     return render(request, 'ledger/import_review.html', {
         'batch': batch, 'candidates': candidates, 'counts': counts, 'sheet': sheet,
+        'back_href': return_location(request, reverse('data_tools')),
         'has_workbook': workbook_path(digest).is_file(),
         'saved_entries': saved_entries,
     })

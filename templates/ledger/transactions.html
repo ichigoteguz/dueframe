@@ -66,13 +66,13 @@
               {% if not entry.payment_id and not entry.receipt_id and entry.kind in payment_kinds and not entry.is_outgoing_loan and not entry.has_loan_link %}<small><a href="{% url 'transaction_obligations' entry.pk %}?next={{ return_query }}">Link obligations</a></small>{% endif %}
               {% if entry.kind == 'card_payment' or entry.kind == 'transfer' %}<small><a href="{% url 'transaction_merge_repayment' entry.pk %}?next={{ return_query }}">{% if entry.kind == 'card_payment' %}Merge repayment{% else %}Merge transfer{% endif %}</a></small>{% endif %}
             {% endif %}
-            {% if entry.loan_receivable %}<small><a href="{% url 'receivable_detail' entry.loan_receivable.pk %}">Linked receivable: {{ entry.loan_receivable.debtor }}</a>{% if entry.loan_receivable.debtor_needs_review %} <span class="status amber">Review borrower</span>{% endif %}</small>
-            {% elif entry.loan_repayment %}<small><a href="{% url 'receivable_detail' entry.loan_repayment.receivable_id %}">Linked repayment: {{ entry.loan_repayment.receivable.debtor }}</a>{% if entry.loan_repayment.voided %} (Voided){% endif %}</small>
+            {% if entry.loan_receivable %}<small><a href="{% url 'receivable_detail' entry.loan_receivable.pk %}?next={{ request.get_full_path|urlencode:'' }}">Linked receivable: {{ entry.loan_receivable.debtor }}</a>{% if entry.loan_receivable.debtor_needs_review %} <span class="status amber">Review borrower</span>{% endif %}</small>
+            {% elif entry.loan_repayment %}<small><a href="{% url 'receivable_detail' entry.loan_repayment.receivable_id %}?next={{ request.get_full_path|urlencode:'' }}">Linked repayment: {{ entry.loan_repayment.receivable.debtor }}</a>{% if entry.loan_repayment.voided %} (Voided){% endif %}</small>
             {% elif entry.is_outgoing_loan or entry.kind == 'loan_return' %}<small><a href="{% url 'transaction_edit' entry.pk %}?next={{ return_query }}">Link receivable</a></small>{% endif %}
             {% if not entry.has_loan_link %}<small><a href="{% url 'transaction_delete' entry.pk %}?next={{ return_query }}">Delete transaction</a></small>{% endif %}
           </td>
         </tr>
-      {% empty %}<tr><td colspan="6" class="empty">{% if amount_filter.errors %}Correct the amount filters to see transactions.{% else %}No transactions match these filters. <a href="{% url 'import_history' %}">Check Import History</a>{% endif %}</td></tr>{% endfor %}</tbody>
+      {% empty %}<tr><td colspan="6" class="empty">{% if amount_filter.errors %}Correct the amount filters to see transactions.{% else %}No transactions match these filters. <a href="{% url 'import_history' %}?next={{ request.get_full_path|urlencode:'' }}">Check Import History</a>{% endif %}</td></tr>{% endfor %}</tbody>
     </table>
   </div>
   {% if page.has_other_pages %}

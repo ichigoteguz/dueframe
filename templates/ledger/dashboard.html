@@ -8,7 +8,7 @@
 <div class="clara-workspace">
 <div class="clara-records">
 {% if not has_accounts %}
-<section class="start-banner"><div><h2>Set up your obligations</h2><p>Add an account to start tracking bills and payments. <a href="{% url 'setup_step' 'guide' %}">Follow the setup guide</a></p></div><a class="button primary" href="{% url 'account_new' %}">Add account</a></section>
+<section class="start-banner"><div><h2>Set up your obligations</h2><p>Add an account to start tracking bills and payments. <a href="{% url 'setup_step' 'guide' %}">Follow the setup guide</a></p></div><a class="button primary" href="{% url 'account_new' %}?next={{ request.get_full_path|urlencode:'' }}">Add account</a></section>
 {% elif has_setup_review %}
 <section class="start-banner"><div><h2>Review your imported information</h2><p>Check your accounts, schedules, and tracker entries in the setup guide.</p></div><a class="button primary" href="{% url 'setup_guide' %}">Continue setup</a></section>
 {% endif %}

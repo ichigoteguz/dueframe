@@ -45,7 +45,7 @@ def reminders(request):
     if request.method == 'POST' and form.is_valid():
         ReminderPreferences.objects.update_or_create(pk=preferences.pk, defaults=form.cleaned_data)
         messages.success(request, 'Reminder settings saved.')
-        return redirect('reminders')
+        return redirect(request.get_full_path())
     today = timezone.localdate()
     saved_preferences = ReminderPreferences.current() if request.method == 'POST' else preferences
     return render(request, 'ledger/reminders.html', {

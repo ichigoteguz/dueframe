@@ -15,6 +15,7 @@ from . import plaid
 from .card_repayments import posting_gap
 from .import_classification import import_type_defaults
 from .models import Account, BankRefresh, StatementImport, TransactionKind
+from .navigation import return_location
 from .statement_imports import (MAX_PDF_BYTES, PDF_ACCOUNT_KINDS, SUMMARY_LABELS, commit_statement, match_candidates,
                                pdf_imports, pdf_path, stage_pdf, statement_summary)
 from .transaction_types import TransactionTypeForm, available_types
@@ -32,12 +33,14 @@ def statement_imports(request):
     if request.method == 'POST' and form.is_valid():
         try:
             batch = stage_pdf(form.cleaned_data['account'], form.cleaned_data['file'].read(MAX_PDF_BYTES + 1))
-            return redirect('statement_import_review', pk=batch.pk)
+            return redirect(reverse('statement_import_review', args=[batch.pk],
+                                    query={'next': request.get_full_path()} if return_location(request) else None))
         except ValidationError as error:
             form.add_error(None, error)
     if request.method == 'GET' and request.GET.get('status') == 'deleted':
         return redirect(f'{reverse("import_history")}?status=deleted')
-    return render(request, 'ledger/statement_imports.html', {'form': form})
+    return render(request, 'ledger/statement_imports.html', {'form': form,
+                  'back_href': return_location(request, reverse('data_tools'))})
 
 
 @login_required
@@ -58,6 +61,7 @@ def import_history(request):
     return render(request, 'ledger/import_history.html', {
         'status': status, 'page': page, 'refresh': refresh, 'bank_enabled': bank_enabled,
         'show_refresh': status == 'pending' or status != requested_status,
+        'back_href': return_location(request, reverse('data_tools')),
     })
 
 
@@ -69,7 +73,8 @@ def review_statement_import(request, pk):
     errors = []
     has_pdf = batch.origin == StatementImport.Origin.PDF and pdf_path(batch.digest).is_file()
     if batch.deleted_at:
-        return render(request, 'ledger/deleted_statement_import.html', {'batch': batch, 'has_pdf': has_pdf})
+        return render(request, 'ledger/deleted_statement_import.html', {'batch': batch, 'has_pdf': has_pdf,
+                      'back_href': return_location(request, reverse('import_history', query={'status': 'deleted'}))})
     selections = {row.pk: (request.POST.get(f'action-{row.pk}', ''), request.POST.get(f'kind-{row.pk}', row.kind))
                   for row in rows}
     if request.method == 'POST' and not batch.committed_at:
@@ -77,7 +82,7 @@ def review_statement_import(request, pk):
             try:
                 commit_statement(batch.pk, selections, request.POST.get('include_summary') == 'yes')
                 messages.success(request, 'Statement import saved.')
-                return redirect('statement_import_review', pk=pk)
+                return redirect(return_location(request, reverse('statement_import_review', args=[pk])))
             except ValidationError as error:
                 errors = error.messages
         else:
@@ -102,6 +107,7 @@ def review_statement_import(request, pk):
         'type_form': TransactionTypeForm(prefix='new-type') if not batch.committed_at else None,
         'has_summary': bool(batch.summary), 'summary_kind': summary_kind, 'save_summary': bool(draft),
         'existing': existing, 'has_pdf': has_pdf,
+        'back_href': return_location(request, reverse('import_history')),
     })
 
 
@@ -114,8 +120,9 @@ def delete_statement_import(request, pk):
         batch.deleted_at = timezone.now()
         batch.save(update_fields=['deleted_at'])
         messages.success(request, 'Statement moved to Deleted imports.')
-        return redirect('import_history')
-    return render(request, 'ledger/delete_statement_import.html', {'batch': batch})
+        return redirect(return_location(request, reverse('import_history')))
+    return render(request, 'ledger/delete_statement_import.html', {'batch': batch,
+                  'back_href': return_location(request, reverse('statement_import_review', args=[pk]))})
 
 
 @login_required
@@ -126,7 +133,7 @@ def restore_statement_import(request, pk):
     batch.deleted_at = None
     batch.save(update_fields=['deleted_at'])
     messages.success(request, 'Statement import restored.')
-    return redirect('statement_import_review', pk=pk)
+    return redirect(return_location(request, reverse('statement_import_review', args=[pk])))
 
 
 @login_required
@@ -140,6 +147,7 @@ def delete_original_pdf(request, pk):
 
 
 def delete_original(request, path, document, back, affected=()):
+    back = return_location(request, back)
     error = None
     if request.method == 'POST':
         try:

@@ -35,7 +35,7 @@
     <th scope="row"><a href="{% url 'obligation_edit' item.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ item.label }}</a><small>{{ item.get_route_display }}</small></th>
     <td data-label="Due">{% include 'ledger/tracker_due.html' %}</td>
     <td data-label="Payment target">{% if state.uses_interest_target %}
-      <strong>{{ state.target|money }}</strong><small>Interest-avoidance{% if state.target_source == 'promotion' %} · <a href="{% url 'promotions' item.account_id %}">0% APR</a>{% endif %}</small>
+      <strong>{{ state.target|money }}</strong><small>Interest-avoidance{% if state.target_source == 'promotion' %} · <a href="{% url 'promotions' item.account_id %}?next={{ request.get_full_path|urlencode:'' }}">0% APR</a>{% endif %}</small>
     {% elif state.closed and state.posted or item.legacy_complete or item.early_payoff_on %}{{ state.target|money }}{% else %}
       <form class="inline-amount" action="{% url 'obligation_amount' item.pk %}?next={{ request.get_full_path|urlencode:'' }}" method="post">{% csrf_token %}
         <label class="sr-only" for="amount-{{ item.pk }}">Confirmed amount for {{ item.label }}</label>
@@ -51,7 +51,7 @@
       <a class="button compact secondary" href="{% url 'payment_new' %}?obligation={{ item.pk }}&amp;next={{ request.get_full_path|urlencode:'' }}">Record payment</a></div>
     {% else %}<a href="{% url 'obligation_edit' item.pk %}?next={{ request.get_full_path|urlencode:'' }}">Details</a>{% endif %}</td>
   </tr>{% endwith %}{% endfor %}
-  </tbody></table></div>{% else %}<p class="empty standalone">No obligations match this month and filter. <a href="{% url 'definitions' %}">Manage recurring obligations</a></p>{% endif %}
+  </tbody></table></div>{% else %}<p class="empty standalone">No obligations match this month and filter. <a href="{% url 'definitions' %}?next={{ request.get_full_path|urlencode:'' }}">Manage recurring obligations</a></p>{% endif %}
 </section>
 {% include 'ledger/tracker_weekly_totals.html' %}
 {% include 'ledger/totals.html' %}

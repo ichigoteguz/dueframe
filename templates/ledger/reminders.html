@@ -13,7 +13,7 @@
       <li>
         <div class="date-chip"><span>{{ item.due_on|date:'M' }}</span><strong>{{ item.due_on|date:'j' }}</strong></div>
         <div class="event-name">
-          <a href="{% url 'obligation_edit' item.pk %}">{{ item.label }}</a>
+          <a href="{% url 'obligation_edit' item.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ item.label }}</a>
           <small>{{ item.due_on|date:'M j, Y' }} · {{ state.label }}{% if state.uses_interest_target %} · Interest-avoidance{% endif %}</small>
         </div>
         <span class="event-value">{% if state.remaining is None %}Unknown{% else %}{{ state.remaining|money }}{% endif %}</span>

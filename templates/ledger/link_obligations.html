@@ -30,7 +30,7 @@
       {{ allocate.non_field_errors }}
       <div class="table-scroll"><table><thead><tr><th>Obligation</th><th>Remaining</th><th>Allocate</th></tr></thead><tbody>
       {% for item, state, pending, field in allocate.rows %}
-        <tr><th scope="row">{{ item }}</th><td data-label="Remaining">{% if state.remaining is not None %}{{ state.remaining|money }}{% else %}Unknown{% endif %}</td><td data-label="Allocate">{% if pending %}<a href="{% url 'payments' %}">Review scheduled or processing payment</a>{% elif field %}{{ field.errors }}<label><span class="sr-only">{{ field.label }}</span>{{ field }}</label>{% else %}<a href="{% url 'obligation_edit' item.pk %}?next={{ request.get_full_path|urlencode:'' }}">Review the amount in the tracker</a>{% endif %}</td></tr>
+        <tr><th scope="row">{{ item }}</th><td data-label="Remaining">{% if state.remaining is not None %}{{ state.remaining|money }}{% else %}Unknown{% endif %}</td><td data-label="Allocate">{% if pending %}<a href="{% url 'payments' %}?next={{ request.get_full_path|urlencode:'' }}">Review scheduled or processing payment</a>{% elif field %}{{ field.errors }}<label><span class="sr-only">{{ field.label }}</span>{{ field }}</label>{% else %}<a href="{% url 'obligation_edit' item.pk %}?next={{ request.get_full_path|urlencode:'' }}">Review the amount in the tracker</a>{% endif %}</td></tr>
       {% empty %}<tr><td colspan="3">No open obligations for this destination.</td></tr>{% endfor %}
       </tbody></table></div>
       {% if allocate.eligible %}

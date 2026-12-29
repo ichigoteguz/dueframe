@@ -1,8 +1,8 @@
 {% extends 'ledger/base.html' %}{% load guidance ledger_display %}
 {% block title %}Payment history · Dueframe{% endblock %}
 {% block content %}
-<header class="page-head"><div><p class="kicker">Payment records</p><h1>Payment history {% help_tip 'plan_payments' %}</h1></div><a class="button primary" href="{% url 'payment_new' %}?next={{ request.get_full_path|urlencode:'' }}">Record payment</a></header>
-<section class="panel"><form class="filters" method="get"><label>Status <select name="state"><option value="">All statuses</option>{% for key, label in states %}<option value="{{ key }}" {% if key == chosen %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label><button class="button secondary" type="submit">Apply</button></form>
+<header class="page-head"><div>{% if back_href %}<a class="back" href="{{ back_href }}">‹ Back</a>{% endif %}<p class="kicker">Payment records</p><h1>Payment history {% help_tip 'plan_payments' %}</h1></div><a class="button primary" href="{% url 'payment_new' %}?next={{ request.get_full_path|urlencode:'' }}">Record payment</a></header>
+<section class="panel"><form class="filters" method="get">{% if back_href %}<input type="hidden" name="next" value="{{ back_href }}">{% endif %}<label>Status <select name="state"><option value="">All statuses</option>{% for key, label in states %}<option value="{{ key }}" {% if key == chosen %}selected{% endif %}>{{ label }}</option>{% endfor %}</select></label><button class="button secondary" type="submit">Apply</button></form>
 <div class="payment-list">
 {% for payment in page %}
   <article class="payment-item" id="payment-{{ payment.pk }}"><div class="card-title"><div><h2>{{ payment.destination }}</h2><p>{% if payment.funding %}From {{ payment.funding }}{% else %}Funding account unspecified{% endif %}</p></div><div class="payment-total"><strong>{{ payment.amount_cents|money }}</strong><span class="status {% if payment.state == 'posted' %}green{% elif payment.state == 'processing' or payment.state == 'scheduled' %}blue{% else %}neutral{% endif %}">{{ payment.get_state_display }}</span></div></div>
@@ -28,6 +28,6 @@
   </article>
 {% empty %}<p class="empty standalone">No recorded payments match this filter. Historical workbook completions appear in the <a href="{% url 'tracker' %}">monthly tracker</a>.</p>{% endfor %}
 </div>
-{% if page.has_other_pages %}<nav class="pagination" aria-label="Payment history pages">{% if page.has_previous %}<a class="button secondary" href="?page={{ page.previous_page_number }}&amp;state={{ chosen|urlencode }}">Previous page</a>{% endif %}<span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>{% if page.has_next %}<a class="button secondary" href="?page={{ page.next_page_number }}&amp;state={{ chosen|urlencode }}">Next page</a>{% endif %}</nav>{% endif %}
+{% if page.has_other_pages %}<nav class="pagination" aria-label="Payment history pages">{% if page.has_previous %}<a class="button secondary" href="{% querystring page=page.previous_page_number state=chosen %}">Previous page</a>{% endif %}<span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>{% if page.has_next %}<a class="button secondary" href="{% querystring page=page.next_page_number state=chosen %}">Next page</a>{% endif %}</nav>{% endif %}
 </section>
 {% endblock %}

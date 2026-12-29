@@ -4,10 +4,10 @@
 {% block content %}
 <header class="page-head">
   <div>
-    <a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a>
+    <a class="back" href="{{ back_href }}">‹ {% if request.GET.next %}Back{% else %}Import &amp; export{% endif %}</a>
     <h1>Bank connections {% help_tip 'bank_access' %}</h1>
     {% if connections %}
-      <p>A refresh can update matched balances and sends new posted transactions to <a href="{% url 'import_history' %}">Import History</a> for review. {% help_tip 'bank_refresh' %}</p>
+      <p>A refresh can update matched balances and sends new posted transactions to <a href="{% url 'import_history' %}?next={{ request.get_full_path|urlencode:'' }}">Import History</a> for review. {% help_tip 'bank_refresh' %}</p>
     {% else %}
       <p>Connect banks through Plaid to refresh account balances and review posted transactions. Access is read-only.</p>
     {% endif %}
@@ -38,7 +38,7 @@
   </ol>
   <p>Plaid allows up to 10 live connections on a Trial. Disconnecting a bank does not free a spot. <a href="https://plaid.com/docs/account/billing/#trial-plans" rel="noreferrer">Free Trial details</a></p>
   {% endif %}
-  <a href="{% url 'statement_imports' %}">Use a downloaded PDF without connecting a bank</a>
+  <a href="{% url 'statement_imports' %}?next={{ request.get_full_path|urlencode:'' }}">Use a downloaded PDF without connecting a bank</a>
 </section>
 {% else %}
 <div class="cash-flow-panels">

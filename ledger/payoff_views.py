@@ -100,7 +100,7 @@ def early_payoff(request, pk, recurring=False):
             else:
                 if payoff:
                     messages.success(request, 'Early payoff recorded.')
-                return redirect(reverse('payments'))
+                return redirect(return_location(request, reverse('payments')))
     return render(request, 'ledger/early_payoff.html', {'form': form, 'payoff': payoff, 'label': label,
                   'account': target.account, 'pending': pending, 'back_href': back})
 

@@ -4,16 +4,16 @@
 {% block content %}
 <header class="page-head">
   <div>
-    <a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a>
+    <a class="back" href="{{ back_href }}">‹ {% if request.GET.next %}Back{% else %}Import &amp; export{% endif %}</a>
     <h1>Import History {% help_tip 'import_queue' %}</h1>
-    {% if bank_enabled %}<p>Refreshing <a href="{% url 'bank_connection' %}">bank connections</a> can update balances before you review transactions. {% help_tip 'bank_refresh' %}</p>{% endif %}
+    {% if bank_enabled %}<p>Refreshing <a href="{% url 'bank_connection' %}?next={{ request.get_full_path|urlencode:'' }}">bank connections</a> can update balances before you review transactions. {% help_tip 'bank_refresh' %}</p>{% endif %}
   </div>
   {% if bank_enabled %}{% include 'ledger/bank_refresh_button.html' %}{% endif %}
 </header>
 <nav class="actions account-filters" aria-label="Import status">
-  <a class="button secondary" href="?status=pending" {% if status == 'pending' %}aria-current="page"{% endif %}>Awaiting review</a>
-  <a class="button secondary" href="?status=reviewed" {% if status == 'reviewed' %}aria-current="page"{% endif %}>Reviewed</a>
-  <a class="button secondary" href="?status=deleted" {% if status == 'deleted' %}aria-current="page"{% endif %}>Deleted imports</a>
+  <a class="button secondary" href="{% querystring status="pending" page=None %}" {% if status == 'pending' %}aria-current="page"{% endif %}>Awaiting review</a>
+  <a class="button secondary" href="{% querystring status="reviewed" page=None %}" {% if status == 'reviewed' %}aria-current="page"{% endif %}>Reviewed</a>
+  <a class="button secondary" href="{% querystring status="deleted" page=None %}" {% if status == 'deleted' %}aria-current="page"{% endif %}>Deleted imports</a>
 </nav>
 <div class="cash-flow-panels">
 {% if refresh %}
@@ -35,8 +35,8 @@
 {% endif %}
 </div>
 {% if page.has_other_pages %}<nav class="pagination" aria-label="Import history pages">
-  {% if page.has_previous %}<a href="?status={{ status }}&amp;page={{ page.previous_page_number }}">‹ Previous</a>{% endif %}
+  {% if page.has_previous %}<a href="{% querystring status=status page=page.previous_page_number %}">‹ Previous</a>{% endif %}
   <span>Page {{ page.number }} of {{ page.paginator.num_pages }}</span>
-  {% if page.has_next %}<a href="?status={{ status }}&amp;page={{ page.next_page_number }}">Next ›</a>{% endif %}
+  {% if page.has_next %}<a href="{% querystring status=status page=page.next_page_number %}">Next ›</a>{% endif %}
 </nav>{% endif %}
 {% endblock %}

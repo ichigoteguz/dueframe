@@ -207,6 +207,8 @@ Open **Transactions → Categories & rules** to create a rule manually or review
 
 ## Filter and reconcile transactions
 
+When you open an edit or detail form from another Dueframe view, saving or canceling returns to that view with its original filters, month, page, and nested navigation intact. Invalid submissions stay in the form. Workflows that still need an import review or a one-time agent token keep that required step visible.
+
 In **Transactions**, selecting a custom main type includes its subtypes, including archived subtypes with historical transactions. Selecting a subtype on its own shows that subtype. A built-in type continues to include all transactions with its accounting behavior.
 
 Open **Link obligations** on a posted transaction or select the transaction under **Reconcile records**. If the transaction has no destination account, choose one and Dueframe saves it with the match. The destination and the built-in accounting type must match. Custom types and subtypes can match when they share that accounting type.

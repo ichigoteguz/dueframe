@@ -2,8 +2,8 @@
 {% block title %}{{ debt.debtor }} · Money owed to you{% endblock %}
 {% block content %}
 <header class="page-head">
-  <div><a class="back" href="{% url 'receivables' %}">‹ Money owed to you</a><h1>{{ debt.debtor }}</h1><p>{{ debt.description }}{% if debt.description %} · {% endif %}{{ debt.status }}</p></div>
-  <div class="actions"><a class="button secondary" href="{% url 'receivable_edit' debt.pk %}">Edit receivable</a>{% if debt.outstanding_cents %}<a class="button primary" href="{% url 'receivable_repayment_new' debt.pk %}">Record repayment</a>{% endif %}</div>
+  <div><a class="back" href="{{ back_href }}">‹ {% if request.GET.next %}Back{% else %}Money owed to you{% endif %}</a><h1>{{ debt.debtor }}</h1><p>{{ debt.description }}{% if debt.description %} · {% endif %}{{ debt.status }}</p></div>
+  <div class="actions"><a class="button secondary" href="{% url 'receivable_edit' debt.pk %}?next={{ request.get_full_path|urlencode:'' }}">Edit receivable</a>{% if debt.outstanding_cents %}<a class="button primary" href="{% url 'receivable_repayment_new' debt.pk %}?next={{ request.get_full_path|urlencode:'' }}">Record repayment</a>{% endif %}</div>
 </header>
 <section class="panel">
   <dl class="account-stats">
@@ -13,12 +13,12 @@
     <div><dt>Opened</dt><dd>{{ debt.opened_on|date:'M j, Y' }}</dd></div>
     {% if debt.due_on %}<div><dt>Due</dt><dd>{{ debt.due_on|date:'M j, Y' }}</dd></div>{% endif %}
   </dl>
-  {% if debt.debtor_needs_review %}<p class="notice">Borrower name was suggested from the transaction description. <a href="{% url 'receivable_edit' debt.pk %}">Review or edit it.</a></p>{% endif %}
-  {% if debt.source_transaction_id %}<p><a href="{% url 'transaction_edit' debt.source_transaction_id %}">View originating transaction</a></p>{% endif %}
+  {% if debt.debtor_needs_review %}<p class="notice">Borrower name was suggested from the transaction description. <a href="{% url 'receivable_edit' debt.pk %}?next={{ request.get_full_path|urlencode:'' }}">Review or edit it.</a></p>{% endif %}
+  {% if debt.source_transaction_id %}<p><a href="{% url 'transaction_edit' debt.source_transaction_id %}?next={{ request.get_full_path|urlencode:'' }}">View originating transaction</a></p>{% endif %}
   {% if debt.notes %}<p>{{ debt.notes|linebreaksbr }}</p>{% endif %}
 </section>
 <section class="panel">
-  <div class="panel-head"><h2>Repayment schedule</h2><a class="button secondary compact" href="{% url 'receivable_schedule' debt.pk %}">{% if plan %}Edit schedule{% else %}Set schedule{% endif %}</a></div>
+  <div class="panel-head"><h2>Repayment schedule</h2><a class="button secondary compact" href="{% url 'receivable_schedule' debt.pk %}?next={{ request.get_full_path|urlencode:'' }}">{% if plan %}Edit schedule{% else %}Set schedule{% endif %}</a></div>
   {% if plan %}
   <dl class="account-stats">
     <div><dt>Frequency</dt><dd>{{ debt.get_repayment_frequency_display }}</dd></div>
@@ -37,7 +37,7 @@
 </section>
 <section class="panel"><div class="panel-head"><h2>Repayment history</h2></div>
 {% for payment in repayments %}
-  <div class="account-stats"><div><strong>{{ payment.amount_cents|money }}</strong> · {{ payment.received_on|date:'M j, Y' }}{% if payment.voided %} · Voided{% endif %}<p>{{ payment.notes|linebreaksbr }}</p>{% if payment.source_transaction_id %}<p><a href="{% url 'transaction_edit' payment.source_transaction_id %}">View linked transaction</a></p>{% endif %}</div><div><a href="{% url 'receivable_repayment_edit' debt.pk payment.pk %}">Edit / correct</a></div></div>
+  <div class="account-stats"><div><strong>{{ payment.amount_cents|money }}</strong> · {{ payment.received_on|date:'M j, Y' }}{% if payment.voided %} · Voided{% endif %}<p>{{ payment.notes|linebreaksbr }}</p>{% if payment.source_transaction_id %}<p><a href="{% url 'transaction_edit' payment.source_transaction_id %}?next={{ request.get_full_path|urlencode:'' }}">View linked transaction</a></p>{% endif %}</div><div><a href="{% url 'receivable_repayment_edit' debt.pk payment.pk %}?next={{ request.get_full_path|urlencode:'' }}">Edit / correct</a></div></div>
 {% empty %}<p class="empty">No repayments recorded.</p>{% endfor %}
 <p class="quiet">Recording a repayment only reduces this receivable. Record or import actual bank transactions separately.</p>
 </section>

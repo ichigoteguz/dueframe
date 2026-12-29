@@ -5,7 +5,7 @@
 {% if pending %}
 <section class="panel"><div class="panel-head"><h2>Review payments in progress</h2></div>
   <p>These payment records keep their current status after payoff. Check whether they still need to post.</p>
-  <ul class="allocation-list">{% for payment in pending %}<li><a href="{% url 'payments' %}?state={{ payment.state }}#payment-{{ payment.pk }}">{{ payment.get_state_display }}</a><span>{{ payment.amount_cents|money }}</span></li>{% endfor %}</ul>
+  <ul class="allocation-list">{% for payment in pending %}<li><a href="{% url 'payments' %}?state={{ payment.state }}&amp;next={{ request.get_full_path|urlencode:'' }}#payment-{{ payment.pk }}">{{ payment.get_state_display }}</a><span>{{ payment.amount_cents|money }}</span></li>{% endfor %}</ul>
 </section>
 {% endif %}
 {% if payoff %}
