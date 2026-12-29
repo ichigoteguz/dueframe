@@ -1,4 +1,3 @@
-from collections import defaultdict
 from datetime import timedelta
 from urllib.parse import urlencode
 
@@ -20,11 +19,11 @@ from .models import (Account, BalanceSnapshot, ClassificationRule, DebtKind, Deb
                      Payment, PaymentState, PayoffQuote, ResolvedImportPattern, SpendingCategory, StatementImportRow,
                      TransactionEntry, TransactionKind)
 from .navigation import return_location
+from .reconciliation_candidates import available_matches, bank_import_annotation, bank_match, legacy_match, link_bank_match, review_matches
 from .receivable_links import record_loan_transaction
 from .obligation_reconciliation import (PAYMENT_KINDS, AllocateObligationsForm, DestinationForm, RecordedPaymentsForm,
                                         destination_matches, linkable_transactions, save_obligation_links)
-from .planning import (matches_transaction_source, monthly_history, payment_source, receipt_source, simulate_debt,
-                       transaction_match_key)
+from .planning import monthly_history, payment_source, receipt_source, simulate_debt
 from .planning_forms import (ClassificationRuleForm, DebtPlanForm, DebtScenarioForm, MonthlyBudgetForm, PayoffQuoteForm,
                              SpendingCategoryForm, TransactionForm)
 from .services import dollars, month_of, shift_month, valid_month
@@ -112,6 +111,13 @@ def edit_transaction(request, pk=None, source_type=None, source_pk=None):
                                        kind=source.kind, posted_on=source.posted_on, amount_cents=source.cents)
             if repayment_candidates(funding):
                 return redirect(return_to or month_url('reconciliation', month_of(source.posted_on)))
+        strict, bank = review_matches(source)
+        if (strict or bank) and request.GET.get('distinct') != 'yes':
+            messages.error(request, 'An existing transaction may match this record. Review it before creating a duplicate.')
+            return redirect(return_to or month_url('reconciliation', month_of(source.posted_on)))
+        if request.GET.get('distinct') == 'yes' and request.method == 'POST' and request.POST.get('confirm_distinct') != 'yes':
+            messages.error(request, 'Confirm that this is a genuinely separate transaction.')
+            return redirect(return_to or month_url('reconciliation', month_of(source.posted_on)))
         setattr(entry, source.type, source.record)
     elif entry.payment_id and entry.payment.state == PaymentState.POSTED and entry.payment.funding_id:
         source = payment_source(entry.payment)
@@ -140,6 +146,7 @@ def edit_transaction(request, pk=None, source_type=None, source_pk=None):
     return edit_form(request, form, 'Edit transaction' if pk else 'Add transaction',
                      return_to or month_url('transactions', back_month),
                      instruction='Uses the date, account, and amount from the linked record.' if source else None,
+                     confirm_distinct=bool(source_type and not pk and request.GET.get('distinct') == 'yes'),
                      type_form=TransactionTypeForm(prefix='new-type'), linked_loan=entry.loan_receivable,
                      linked_loan_repayment=entry.loan_repayment, loan_entry=entry)
 
@@ -150,33 +157,33 @@ def reconciliation(request):
     month = chosen_month(request)
     end = shift_month(month, 1)
     margin = timedelta(days=7)
-    manual = TransactionEntry.objects.filter(posted_on__gte=month - margin, posted_on__lt=end + margin,
-                                              payment__isnull=True, receipt__isnull=True,
-                                              linked_payments__isnull=True).select_related('account')
-    matches = defaultdict(list)
-    for entry in manual:
-        matches[transaction_match_key(entry)].append(entry)
+    manual = list(available_matches().filter(posted_on__gte=month-margin, posted_on__lt=end+margin))
     payments = posted_payments().filter(posted_on__gte=month, posted_on__lt=end, transaction_entry__isnull=True,
                                        obligation_transaction_link__isnull=True)
     receipts = recorded_receipts().filter(received_on__gte=month, received_on__lt=end, transaction_entry__isnull=True)
     sources = sorted([*(payment_source(payment) for payment in payments), *(receipt_source(receipt) for receipt in receipts)],
                      key=lambda source: source.posted_on, reverse=True)
     rows = []
+    suggested_ids = set()
     for source in sources:
-        candidates = [entry for entry in matches[source.match_key] if matches_transaction_source(entry, source)]
-        if not candidates and source.kind == TransactionKind.CARD_PAYMENT:
-            candidates = [entry for entry in matches[source.record.destination_id, source.cents, False]
-                          if matches_transaction_source(entry, source)]
-        rows.append((source, candidates))
+        candidates, bank_candidates = review_matches(source, manual)
+        suggested_ids.update(entry.pk for entry in candidates)
+        suggested_ids.update(match.entry.pk for match in bank_candidates)
+        rows.append((source, candidates, bank_candidates))
     back = return_location(request)
+    show_all = request.GET.get('all_linkable') == 'yes'
     entries = (linkable_transactions().filter(posted_on__gte=month, posted_on__lt=end)
+               .annotate(from_bank=bank_import_annotation())
                .select_related('account', 'counterparty', 'custom_type__parent'))
+    if not show_all:
+        entries = entries.filter(Q(from_bank=False) | Q(counterparty__isnull=False)).exclude(pk__in=suggested_ids)
     link_page = Paginator(entries, 15).get_page(request.GET.get('link_page'))
+    month_query = '&' + urlencode({'next': back}) if back else ''
     return render(request, 'ledger/reconciliation.html', {**month_context(month), 'rows': rows,
                   'back_href': back or month_url('transactions', month),
-                  'obligation_link_page': link_page,
-                  'merge_pairs': review_merge_candidates(month, end),
-                  'month_query': '&' + urlencode({'next': back}) if back else ''})
+                  'obligation_link_page': link_page, 'show_all_linkable': show_all,
+                  'link_query': month_query + ('&all_linkable=yes' if show_all else ''),
+                  'merge_pairs': review_merge_candidates(month, end), 'month_query': month_query})
 
 
 @login_required
@@ -192,9 +199,21 @@ def link_transaction(request, source_type, source_pk):
         pk = int(request.POST.get('entry', ''))
     except (TypeError, ValueError):
         pk = None
-    entry = transaction_records().filter(pk=pk, payment__isnull=True, receipt__isnull=True,
-                                         linked_payments__isnull=True).first()
-    if not entry or not matches_transaction_source(entry, source):
+    entry = available_matches().filter(pk=pk).first()
+    imported_match = bank_match(entry, source) if entry else None
+    if imported_match:
+        if request.POST.get('confirm_bank_match') != 'yes':
+            messages.error(request, 'Review and confirm the existing bank match before linking.')
+            return redirect(back)
+        try:
+            with transaction.atomic():
+                link_bank_match(source, imported_match)
+        except ValidationError as error:
+            messages.error(request, ' '.join(error.messages))
+        else:
+            messages.success(request, 'Existing bank transaction linked; its classification and posting details were preserved.')
+        return redirect(back)
+    if not entry or not legacy_match(entry, source):
         messages.error(request, 'Choose a transaction with the same account, amount, and direction within the allowed dates.')
         return redirect(back)
     if source.fixed_kind:

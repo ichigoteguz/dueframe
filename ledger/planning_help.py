@@ -185,7 +185,7 @@ PLANNING_HELP = {
     'plan_unreconciled': (
         'Why is a match missing?',
         'Check the account, amount, direction and posted date. A record can only be linked once. Most matches '
-        'need the same date unless a classification rule allows a difference. Card repayment matches can span '
+        'need the same date unless a classification rule allows a difference. Bank imports also offer explicitly confirmed nearby matches within three days, including a different funding account only when the merchant or saved destination matches. Card repayment matches can span '
         'three business days.',
         (('classification', 'Review date tolerances'), ('income', 'Check deposits')),
     ),

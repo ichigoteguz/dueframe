@@ -44,6 +44,7 @@
   </fieldset>
   {% endif %}
   {% if schedule_preview %}<div class="notice" aria-live="polite"><strong>{{ schedule_preview.count }} installment{{ schedule_preview.count|pluralize }}</strong> · {{ schedule_preview.first|date:'M j, Y' }} through {{ schedule_preview.final|date:'M j, Y' }}. {% if schedule_preview.low == schedule_preview.high %}{{ schedule_preview.low|money }} each{% else %}{{ schedule_preview.low|money }} to {{ schedule_preview.high|money }} per installment{% endif %}. Total {{ schedule_preview.total|money }}. Preview only; save to apply.</div>{% endif %}
+  {% if confirm_distinct %}<label class="check-label"><input type="checkbox" name="confirm_distinct" value="yes" required> I verified this is a separate transaction, not an existing import.</label>{% endif %}
   <div class="actions"><button class="button primary" type="submit">{{ save_label|default:'Save' }}</button>{% if schedule_calculator %}<button class="button secondary" name="preview" value="1" type="submit">Preview calculation</button>{% endif %}<a class="button secondary" href="{% if back_href %}{{ back_href }}{% elif setup_step %}{% url 'setup_step' setup_step %}{% elif item %}{% url back %}?month={{ item.billing_month|date:'Y-m' }}{% else %}{% url back %}{% endif %}">Cancel</a></div>
 </form>
 {% if inline_account_form %}{% include 'ledger/inline_account_dialog.html' %}{% endif %}
