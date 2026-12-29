@@ -19,7 +19,7 @@
 <section class="panel">
   <div class="panel-head">
     <div><h2>{{ report.account }}</h2>{% if report.account.balance_as_of %}<p>Balance recorded {{ report.account.balance_as_of|date:'M j, Y' }}</p>{% endif %}</div>
-    <a href="{% url 'account_edit' report.account.pk %}">Update balance</a>
+    <a href="{% url 'account_edit' report.account.pk %}?next={{ request.get_full_path|urlencode:'' }}">Update balance</a>
   </div>
   <div class="data-card">
     <dl class="account-stats">
@@ -46,7 +46,7 @@
   </div>
   {% else %}<p class="empty standalone">No dated activity to project in this window.</p>{% endif %}
 </section>
-{% empty %}<p class="empty standalone">Add an active <a href="{% url 'account_new' %}">checking or savings account</a> to start a forecast.</p>{% endfor %}
+{% empty %}<p class="empty standalone">Add an active <a href="{% url 'account_new' %}?next={{ request.get_full_path|urlencode:'' }}">checking or savings account</a> to start a forecast.</p>{% endfor %}
 {% if reports %}<p class="quiet">Use cleared balances and record deposits after they arrive. The forecast rolls forward activity after the saved balance date. On the same day it applies bills, deposits, then deposit-based savings transfers.</p>{% endif %}
 </div>
 {% endblock %}

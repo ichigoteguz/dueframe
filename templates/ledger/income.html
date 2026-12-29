@@ -3,7 +3,7 @@
 {% block content %}
 <header class="page-head">
   <div><h1>Income {% help_tip 'plan_paycheck' %}</h1><p>Schedule expected deposits and record what reaches each account.</p></div>
-  <div class="actions"><a class="button secondary" href="{% url 'forecast' %}">Cash-flow forecast</a><a class="button primary" href="{% url 'income_new' %}">Add income source</a></div>
+  <div class="actions"><a class="button secondary" href="{% url 'forecast' %}">Cash-flow forecast</a><a class="button primary" href="{% url 'income_new' %}?next={{ request.get_full_path|urlencode:'' }}">Add income source</a></div>
 </header>
 <form id="paycheck-source" class="panel filters" method="post">{% csrf_token %}
   {{ paycheck_source_form.paycheck_source.as_field_group }}
@@ -28,12 +28,12 @@
 </details>
 {% endif %}
 <section class="panel income-schedules" id="savings-transfers">
-  <div class="panel-head"><h2>Savings transfers {% help_tip 'plan_savings' %}</h2><a class="button secondary compact" href="{% url 'savings_transfer_new' %}">Add savings transfer</a></div>
+  <div class="panel-head"><h2>Savings transfers {% help_tip 'plan_savings' %}</h2><a class="button secondary compact" href="{% url 'savings_transfer_new' %}?next={{ request.get_full_path|add:'#savings-transfers'|urlencode:'' }}">Add savings transfer</a></div>
   <ul class="event-list">
   {% for transfer in transfers %}
     <li><div class="event-name"><strong>{{ transfer.source }} → {{ transfer.destination }}</strong><small>{{ transfer.percent|floatformat:'-2' }}% of each eligible deposit · From {{ transfer.starts_on|date:'M j, Y' }}</small></div>
       {% if not transfer.active %}<span class="status neutral">Paused</span>{% elif not transfer.source.active or not transfer.destination.active or transfer.source.kind != 'checking' or transfer.destination.kind != 'savings' %}<span class="status amber">Check accounts</span>{% endif %}
-      <a href="{% url 'savings_transfer_edit' transfer.pk %}">Edit</a></li>
+      <a href="{% url 'savings_transfer_edit' transfer.pk %}?next={{ request.get_full_path|add:'#savings-transfers'|urlencode:'' }}">Edit</a></li>
   {% empty %}<li class="empty">Forecast a percentage of checking deposits moving to savings.</li>{% endfor %}
   </ul>
 </section>
@@ -42,7 +42,7 @@
     <div class="panel-head"><h2>Expected deposits {% help_tip 'plan_expected' %}</h2></div>
     <ul class="event-list">
       {% for schedule, on in upcoming %}
-      <li><div class="event-name"><strong>{{ schedule }}</strong><small>{{ on|date:'M j, Y' }} · {{ schedule.account }}{% if on < today %} · Past expected date{% endif %}</small></div><span class="event-value">{{ schedule.net_cents|money }}</span><a class="button secondary compact" href="{% url 'income_receive' schedule.pk on|date:'Y-m-d' %}">Record deposit</a></li>
+      <li><div class="event-name"><strong>{{ schedule }}</strong><small>{{ on|date:'M j, Y' }} · {{ schedule.account }}{% if on < today %} · Past expected date{% endif %}</small></div><span class="event-value">{{ schedule.net_cents|money }}</span><a class="button secondary compact" href="{% url 'income_receive' schedule.pk on|date:'Y-m-d' %}?next={{ request.get_full_path|urlencode:'' }}">Record deposit</a></li>
       {% empty %}<li class="empty">No unrecorded deposits within 30 days of today.</li>{% endfor %}
     </ul>
   </section>
@@ -50,7 +50,7 @@
     <div class="panel-head"><h2>Recent deposits received</h2></div>
     <ul class="event-list">
       {% for receipt in receipts %}
-      <li><div class="event-name"><strong>{{ receipt.schedule }}</strong><small>{{ receipt.received_on|date:'M j, Y' }} · {{ receipt.account }}</small>{% if receipt.savings_transfer %}<small>{{ receipt.savings_transfer.amount_cents|money }} to {{ receipt.savings_transfer.destination }}</small>{% endif %}</div><span class="event-value">{{ receipt.net_cents|money }}</span><a href="{% url 'income_receive' receipt.schedule_id receipt.expected_on|date:'Y-m-d' %}">Edit deposit</a></li>
+      <li><div class="event-name"><strong>{{ receipt.schedule }}</strong><small>{{ receipt.received_on|date:'M j, Y' }} · {{ receipt.account }}</small>{% if receipt.savings_transfer %}<small>{{ receipt.savings_transfer.amount_cents|money }} to {{ receipt.savings_transfer.destination }}</small>{% endif %}</div><span class="event-value">{{ receipt.net_cents|money }}</span><a href="{% url 'income_receive' receipt.schedule_id receipt.expected_on|date:'Y-m-d' %}?next={{ request.get_full_path|urlencode:'' }}">Edit deposit</a></li>
       {% empty %}<li class="empty">No deposits recorded yet.</li>{% endfor %}
     </ul>
   </section>

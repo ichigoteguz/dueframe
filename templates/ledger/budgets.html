@@ -3,7 +3,7 @@
 {% block content %}
 <header class="page-head">
   <div><h1>Budgets &amp; reports {% help_tip 'plan_budgets' %}</h1><p>Compare posted spending with your monthly category limits.</p></div>
-  <div class="actions"><a class="button secondary" href="{% url 'classification' %}">Manage categories</a><a class="button primary" href="{% url 'budget_new' %}?month={{ current|date:'Y-m' }}">Add monthly budget</a></div>
+  <div class="actions"><a class="button secondary" href="{% url 'classification' %}?next={{ request.get_full_path|urlencode:'' }}">Manage categories</a><a class="button primary" href="{% url 'budget_new' %}?month={{ current|date:'Y-m' }}&amp;next={{ request.get_full_path|urlencode:'' }}">Add monthly budget</a></div>
 </header>
 <div class="clara-workspace">
 <div class="clara-records">
@@ -25,7 +25,7 @@
       <table class="tracker">
         <thead><tr><th scope="col">Category</th><th scope="col">Budget</th><th scope="col">Net spent</th><th scope="col">Remaining</th></tr></thead>
         <tbody>{% for category, budget, spent, remaining in rows %}
-          <tr><th scope="row">{{ category }}</th><td data-label="Budget">{% if budget %}<a href="{% url 'budget_edit' budget.pk %}">{{ budget.limit_cents|money }}</a>{% else %}—{% endif %}</td><td data-label="Net spent">{{ spent|money }}</td><td data-label="Remaining" {% if remaining < 0 %}class="warning-text"{% endif %}>{{ remaining|money }}</td></tr>
+          <tr><th scope="row">{{ category }}</th><td data-label="Budget">{% if budget %}<a href="{% url 'budget_edit' budget.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ budget.limit_cents|money }}</a>{% else %}—{% endif %}</td><td data-label="Net spent">{{ spent|money }}</td><td data-label="Remaining" {% if remaining < 0 %}class="warning-text"{% endif %}>{{ remaining|money }}</td></tr>
         {% empty %}<tr><td colspan="4" class="empty">Add a category and set its monthly budget to begin.</td></tr>{% endfor %}</tbody>
       </table>
     </div>

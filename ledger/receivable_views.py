@@ -126,7 +126,8 @@ def receivables(request):
 def receivable_detail(request, pk):
     debt = get_object_or_404(Receivable, pk=pk)
     return render(request, 'ledger/receivable_detail.html', {'debt': debt, 'repayments': debt.repayments.all(),
-                                                              'plan': debt.repayment_plan})
+                                                              'plan': debt.repayment_plan,
+                                                              'back_href': return_location(request, reverse('receivables'))})
 
 
 @login_required
@@ -157,9 +158,9 @@ def edit_receivable_schedule(request, pk):
                 debt.save(update_fields=['repayment_frequency', 'repayment_first_on', 'repayment_final_on',
                                          'repayment_installment_cents', 'repayment_credit_cents'])
                 messages.success(request, 'Repayment schedule saved.' if debt.repayment_frequency else 'Repayment schedule removed. Actual repayments were retained.')
-                return redirect('receivable_detail', pk=debt.pk)
+                return redirect(return_location(request, reverse('receivable_detail', args=[debt.pk])))
     return render(request, 'ledger/form.html', {
-        'form': form, 'title': 'Repayment schedule', 'back_href': reverse('receivable_detail', args=[debt.pk]),
+        'form': form, 'title': 'Repayment schedule', 'back_href': return_location(request, reverse('receivable_detail', args=[debt.pk])),
         'schedule_calculator': True, 'schedule_preview': preview,
         'instruction': 'Set a fixed installment or calculate from a start and final due date. Actual payments count toward installments oldest first. Choose No schedule to remove the plan without changing any actual repayments.',
     })
@@ -176,10 +177,10 @@ def edit_receivable(request, pk=None):
         saved.debtor_needs_review = False
         saved.save()
         messages.success(request, 'Receivable saved.')
-        return redirect('receivable_detail', pk=debt.pk)
+        return redirect(return_location(request, reverse('receivable_detail', args=[debt.pk])))
     return render(request, 'ledger/form.html', {
         'form': form, 'title': 'Edit receivable' if pk else 'Add receivable',
-        'back_href': reverse('receivable_detail', args=[pk]) if pk else reverse('receivables'),
+        'back_href': return_location(request, reverse('receivable_detail', args=[pk]) if pk else reverse('receivables')),
         'instruction': 'Track money owed to you. This does not change bank balances, transactions, income, obligations or forecasts.',
     })
 
@@ -194,10 +195,10 @@ def edit_repayment(request, debt_pk, pk=None):
     if request.method == 'POST' and form.is_valid():
         form.save()
         messages.success(request, 'Repayment saved.')
-        return redirect('receivable_detail', pk=debt.pk)
+        return redirect(return_location(request, reverse('receivable_detail', args=[debt.pk])))
     return render(request, 'ledger/form.html', {
         'form': form, 'title': 'Edit repayment' if pk else 'Record repayment',
-        'back_href': reverse('receivable_detail', args=[debt.pk]),
+        'back_href': return_location(request, reverse('receivable_detail', args=[debt.pk])),
         'instruction': 'Record money actually received. Repayments do not create transactions or deposit records.',
     })
 

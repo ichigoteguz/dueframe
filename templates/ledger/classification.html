@@ -20,8 +20,8 @@
     <li>
       <div class="event-name"><strong>{{ suggestion.description }}</strong><small>{{ account }} · {{ source_label }} → {{ type_label }} · {{ suggestion.date_count }} matching dates</small></div>
       <div class="actions">
-        <a class="button secondary compact" href="{% url 'classification_suggestion' suggestion.row_id %}">Review rule</a>
-        <form method="post" action="{% url 'classification_suggestion' suggestion.row_id %}">{% csrf_token %}<button class="button secondary compact" type="submit" name="decision" value="dismiss">Dismiss</button></form>
+        <a class="button secondary compact" href="{% url 'classification_suggestion' suggestion.row_id %}?next={{ request.get_full_path|add:'#suggested-rules'|urlencode:'' }}">Review rule</a>
+        <form method="post" action="{% url 'classification_suggestion' suggestion.row_id %}?next={{ request.get_full_path|add:'#suggested-rules'|urlencode:'' }}">{% csrf_token %}<button class="button secondary compact" type="submit" name="decision" value="dismiss">Dismiss</button></form>
       </div>
     </li>
   {% empty %}<li class="empty">No import patterns are ready to review.</li>{% endfor %}</ul>

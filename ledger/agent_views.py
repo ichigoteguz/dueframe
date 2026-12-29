@@ -18,6 +18,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 from .agent_data import DATASETS, WRITE_OPERATIONS, resolve_change
 from .middleware import AGENT_MCP_PATH
 from .models import Account, AgentChange, AgentGrant
+from .navigation import return_location
 
 
 class AgentGrantForm(forms.ModelForm):
@@ -72,7 +73,8 @@ def agents(request):
     return render(request, 'ledger/agents.html', {'grants': AgentGrant.objects.prefetch_related('accounts'),
                                                 'page': page, 'pending': pending,
                                                 'local_endpoint': request.build_absolute_uri(AGENT_MCP_PATH),
-                                                'hosted_endpoint': settings.AGENT_PUBLIC_ORIGIN})
+                                                'hosted_endpoint': settings.AGENT_PUBLIC_ORIGIN,
+                                                'back_href': return_location(request, reverse('data_tools'))})
 
 
 @login_required
@@ -97,12 +99,13 @@ def edit_agent(request, pk=None):
         form.save_m2m()
         if token:
             return render(request, 'ledger/agent_token.html', {'token': token,
-                          'endpoint': request.build_absolute_uri(AGENT_MCP_PATH), 'grant': item})
+                          'endpoint': request.build_absolute_uri(AGENT_MCP_PATH), 'grant': item,
+                          'back_href': return_location(request, reverse('agents'))})
         messages.success(request, 'Agent permissions saved.')
-        return redirect('agents')
+        return redirect(return_location(request, reverse('agents')))
     return render(request, 'ledger/form.html', {
         'form': form, 'title': 'Edit agent access' if pk else 'Add an agent',
-        'back_href': reverse('agents'),
+        'back_href': return_location(request, reverse('agents')),
         'instruction': 'Select the accounts, data, and actions this agent may access.',
     })
 
@@ -117,7 +120,7 @@ def revoke_agent(request, pk):
         agent.token_digest = None
         agent.save(update_fields=['revoked_at', 'token_digest'])
     messages.success(request, 'Agent access revoked.')
-    return redirect('agents')
+    return redirect(return_location(request, reverse('agents')))
 
 
 @login_required
@@ -129,9 +132,10 @@ def agent_change(request, pk):
         if decision not in ('approve', 'reject'):
             raise Http404
         resolve_change(pk, decision == 'approve', request.user)
-        return redirect('agent_change', pk=pk)
+        return redirect(return_location(request, reverse('agent_change', args=[pk])))
     return render(request, 'ledger/agent_change.html', {
         'change': change, 'title': WRITE_OPERATIONS.get(change.operation, change.operation),
+        'back_href': return_location(request, reverse('agents')),
         'before': json.dumps(change.before, indent=2) if change.before else None,
         'after': json.dumps(change.after, indent=2) if change.after else None,
     })

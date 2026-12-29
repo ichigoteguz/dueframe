@@ -7,6 +7,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.urls import reverse
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.utils.crypto import salted_hmac
@@ -15,6 +16,7 @@ from django.views.decorators.cache import never_cache
 from django.views.decorators.http import require_http_methods, require_POST, require_safe
 
 from . import plaid
+from .navigation import return_location
 from .models import Account, BankAccountMapping, BankRefresh, BankRefreshSchedule
 from .statement_imports import PDF_ACCOUNT_KINDS
 
@@ -75,7 +77,7 @@ def queue_bank_refresh(request):
         BankRefresh.objects.get_or_create(mode=settings.PLAID_MODE, completed_at=None)
     except ValidationError as problem:
         messages.error(request, problem.messages[0])
-    return redirect('import_history')
+    return redirect(return_location(request, reverse('import_history')))
 
 
 @login_required
@@ -110,7 +112,7 @@ def bank_connection(request):
                 # Only the currently configured bank environment may initiate or notify.
                 BankRefreshSchedule.objects.exclude(mode=settings.PLAID_MODE).update(enabled=False, notify_enabled=False)
             messages.success(request, 'Automatic bank refresh settings saved.')
-            return redirect('bank_connection')
+            return redirect(request.get_full_path())
     link = pending_link(request) if enabled else None
     connections = []
     selected_key = request.POST.get('connection')
@@ -130,7 +132,7 @@ def bank_connection(request):
                     with _connection_change:
                         plaid.rename_connection(selected_key, rename_form.cleaned_data['name'])
                     messages.success(request, 'Bank connection renamed.')
-                    return redirect('bank_connection')
+                    return redirect(request.get_full_path())
             elif action in ('start', 'finish', 'disconnect'):
                 with _connection_change:
                     if action == 'start' and request.POST.get('confirm_trial') == 'yes':
@@ -149,7 +151,7 @@ def bank_connection(request):
                         messages.success(request, f'{connection.name} disconnected. Reviewed imports remain in Dueframe.')
                     else:
                         raise ValidationError('Confirm the requested action and try again.')
-                return redirect('bank_connection')
+                return redirect(request.get_full_path())
             elif action in ('accounts', 'preview', 'match'):
                 connection = next((item for item in connections if item.key == selected_key), None)
                 if connection is None:
@@ -172,10 +174,11 @@ def bank_connection(request):
                     if action == 'match':
                         plaid.save_account_match(selected, account)
                         messages.success(request, 'Account matched. Use Refresh all connections to update its balance and queue new activity.')
-                        return redirect('bank_connection')
+                        return redirect(request.get_full_path())
                     rows = plaid.posted_transactions(connection.access_token, selected, form.cleaned_data['days'])
                     if batch := plaid.stage_preview(selected, account, rows):
-                        return redirect('statement_import_review', pk=batch.pk)
+                        return redirect(reverse('statement_import_review', args=[batch.pk],
+                                                query={'next': request.get_full_path()} if return_location(request) else None))
                     messages.info(request, 'There are no new posted transactions to review in this range.')
     except ValidationError as problem:
         error = problem.messages[0]
@@ -188,6 +191,7 @@ def bank_connection(request):
             next_refresh_on = last_automatic.automatic_for + timedelta(days=1)
     return render(request, 'ledger/bank_connection.html', {
         'enabled': enabled,
+        'back_href': return_location(request, reverse('data_tools')),
         'connections': [
             (item.key, item.name, rename_form if rename_form is not None and item.key == selected_key else
              BankRenameForm(auto_id=f'bank-{item.key}-%s', initial={'name': item.name}))

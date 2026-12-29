@@ -262,7 +262,7 @@ def link_obligations(request, pk):
                 form.add_error(None, error)
             else:
                 messages.success(request, 'Obligations linked to the transaction.')
-                return redirect(reverse('transaction_obligations', args=[pk], query={'next': back}))
+                return redirect(return_location(request, reverse('transaction_obligations', args=[pk], query={'next': back})))
     return render(request, 'ledger/link_obligations.html', {'entry': entry, 'back_href': back,
                   'destination_form': destination_form, 'destination': destination, 'allocate': allocate, 'recorded': recorded})
 
@@ -351,7 +351,7 @@ def review_classification_suggestion(request, pk):
     _, description_key, source_kind = key
     types = {item['value'] for item in available_types()}
     pattern = next(iter(suggested_rules(types, account_id, keys={key})), None)
-    back = reverse('classification') + '#suggested-rules'
+    back = return_location(request, reverse('classification', fragment='suggested-rules'))
     if pattern is None or pattern.row_id != row.pk:
         messages.info(request, 'That suggested rule is no longer available.')
         return redirect(back)
@@ -422,12 +422,12 @@ def budgets(request):
 @transaction.atomic
 def edit_budget(request, pk=None):
     budget = get_object_or_404(MonthlyBudget, pk=pk) if pk else MonthlyBudget(month=chosen_month(request))
-    back = month_url('budgets', budget.month)
+    back = return_location(request, month_url('budgets', budget.month))
     form = MonthlyBudgetForm(request.POST if request.method == 'POST' else None, instance=budget)
     if request.method == 'POST' and form.is_valid():
         form.save()
         messages.success(request, 'Budget saved.')
-        return redirect(month_url('budgets', budget.month))
+        return redirect(return_location(request, month_url('budgets', budget.month)))
     return edit_form(request, form, 'Edit monthly budget' if pk else 'Add monthly budget', back)
 
 
@@ -447,8 +447,8 @@ def edit_debt(request, pk=None):
     if request.method == 'POST' and form.is_valid():
         form.save()
         messages.success(request, 'Debt plan saved.')
-        return redirect('debt_detail', pk=plan.pk)
-    back = reverse('debt_detail', args=[pk]) if pk else reverse('debts')
+        return redirect(return_location(request, reverse('debt_detail', args=[plan.pk])))
+    back = return_location(request, reverse('debt_detail', args=[pk]) if pk else reverse('debts'))
     return edit_form(request, form, 'Edit debt plan' if pk else 'Add debt plan', back)
 
 
@@ -468,6 +468,7 @@ def debt_detail(request, pk):
     return render(request, 'ledger/debt_detail.html', {
         'plan': plan, 'scenario': scenario, 'result': simulate_debt(plan, payment),
         'quotes': quotes, 'active_quote': active_quote, 'today': today,
+        'back_href': return_location(request, reverse('debts')),
     })
 
 
@@ -481,5 +482,6 @@ def edit_quote(request, debt_pk, pk=None):
     if request.method == 'POST' and form.is_valid():
         form.save()
         messages.success(request, 'Payoff quote saved.')
-        return redirect('debt_detail', pk=plan.pk)
-    return edit_form(request, form, 'Edit payoff quote' if pk else 'Record payoff quote', reverse('debt_detail', args=[plan.pk]))
+        return redirect(return_location(request, reverse('debt_detail', args=[plan.pk])))
+    return edit_form(request, form, 'Edit payoff quote' if pk else 'Record payoff quote',
+                     return_location(request, reverse('debt_detail', args=[plan.pk])))

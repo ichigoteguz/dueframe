@@ -3,13 +3,13 @@
 {% block content %}
 <header class="page-head">
   <div><h1>Money owed to you</h1><p>Track personal loans and other amounts people owe you, separately from your own debts.</p></div>
-  <a class="button primary" href="{% url 'receivable_new' %}">Add receivable</a>
+  <a class="button primary" href="{% url 'receivable_new' %}?next={{ request.get_full_path|urlencode:'' }}">Add receivable</a>
 </header>
 <section class="panel"><dl class="account-stats"><div><dt>Total outstanding</dt><dd>{{ outstanding|money }}</dd></div><div><dt>Total repaid</dt><dd>{{ repaid|money }}</dd></div></dl><p class="quiet">These amounts are not included in cash, income or debt forecasts.</p></section>
 <div class="card-grid">
   {% for debt in debts %}
   <article class="panel data-card">
-    <div class="card-title"><h2><a href="{% url 'receivable_detail' debt.pk %}">{{ debt.debtor }}</a></h2></div>
+    <div class="card-title"><h2><a href="{% url 'receivable_detail' debt.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ debt.debtor }}</a></h2></div>
     {% if debt.debtor_needs_review %}<p class="status amber">Review borrower name</p>{% endif %}
     <p>{{ debt.description }}{% if debt.description %} · {% endif %}{{ debt.status }}</p>
     <dl class="account-stats">

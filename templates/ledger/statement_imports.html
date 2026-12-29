@@ -2,7 +2,7 @@
 {% load guidance %}
 {% block title %}Import PDF statement · Dueframe{% endblock %}
 {% block content %}
-<header class="page-head"><div><a class="back" href="{% url 'data_tools' %}">‹ Import &amp; export</a><h1>Import PDF statement {% help_tip 'pdf_file' %}</h1></div><a class="button secondary" href="{% url 'import_history' %}">Import History</a></header>
+<header class="page-head"><div><a class="back" href="{{ back_href }}">‹ {% if request.GET.next %}Back{% else %}Import &amp; export{% endif %}</a><h1>Import PDF statement {% help_tip 'pdf_file' %}</h1></div><a class="button secondary" href="{% url 'import_history' %}?next={{ request.get_full_path|urlencode:'' }}">Import History</a></header>
 <div class="dashboard-grid">
   <section class="panel data-card">
     <h2>Choose an account and file</h2>
@@ -20,7 +20,7 @@
       <li>Capital One 360 statements with one checking or savings section per account type. Select the matching account to preview just that section.</li>
       <li>Credit card activity tables with date, merchant or description, and amount, plus labeled statement summaries.</li>
     </ul>
-    <a href="{% url 'account_new' %}">Add a missing account</a>
+    <a href="{% url 'account_new' %}?next={{ request.get_full_path|urlencode:'' }}">Add a missing account</a>
   </section>
 </div>
 {% endblock %}
