@@ -36,6 +36,7 @@ class PlaidPilotTests(TestCase):
                 {'public_token': 'public-sandbox-first', 'institution': {'name': 'Synthetic Bank'}},
             ]}}]},
             '/item/public_token/exchange': {'access_token': 'access-sandbox-first'},
+            '/item/get': {'item': {'products':['transactions'], 'billed_products':['transactions'], 'available_products':[]}},
             '/accounts/get': {'accounts': [{'account_id': self.remote['id'], 'type': 'depository', 'subtype': 'checking',
                                            'name': self.remote['name'], 'mask': '1234', 'balances': {'iso_currency_code': 'USD'}}]},
             '/transactions/get': {'transactions': [transaction_row, {**transaction_row, 'pending': True}], 'total_transactions': 2},
@@ -50,6 +51,7 @@ class PlaidPilotTests(TestCase):
             self.assertRedirects(self.client.post(self.url, {'action': 'start', 'confirm_trial': 'yes'}), self.url)
             setup = provider.call_args.args[1]
             self.assertEqual(setup['products'], ['transactions'])
+            self.assertEqual(setup['required_if_supported_products'], ['liabilities'])
             self.assertEqual(setup['hosted_link'], {})
             self.assertContains(self.client.get(self.url), 'Open Plaid sign-in')
             self.assertRedirects(self.client.post(self.url, {'action': 'finish'}), self.url)
@@ -107,6 +109,8 @@ class PlaidPilotTests(TestCase):
                 ]}}]}
             if path == '/item/public_token/exchange':
                 return {'access_token': other_token}
+            if path == '/item/get':
+                return {'item': {'products':['transactions'], 'billed_products':['transactions'], 'available_products':[]}}
             if path == '/accounts/get':
                 mask = '1111' if data['access_token'] == legacy_token else '2222'
                 return {'accounts': [{'account_id': f'test-bank-{mask}', 'type': 'depository', 'subtype': 'checking',

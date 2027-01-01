@@ -15,7 +15,8 @@ from django.db import transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from .models import AccountKind, BankAccountMapping, StatementImport, StatementImportRow
+from .models import (AccountKind, BankAccountMapping, BankStatementAccess, BankStatementAccountAccess,
+                     StatementAccessStatus, StatementImport, StatementImportRow)
 from .pdf_statement import transaction_kind
 from .services import cents
 from .statement_imports import digest_values, stage_records
@@ -150,6 +151,7 @@ def start_link(user_key):
     result = call('/link/token/create', {
         'user': {'client_user_id': user_key}, 'client_name': 'Dueframe',
         'country_codes': ['US'], 'language': 'en', 'products': ['transactions'],
+        'required_if_supported_products': ['liabilities'],
         'hosted_link': {}, 'transactions': {'days_requested': 30},
     })
     return hosted_link(result)
@@ -202,7 +204,13 @@ def finish_link(link_token):
     finally:
         if pending_path is not None:
             pending_path.unlink(missing_ok=True)
-    return BankConnection(key, name, access)
+    connection = BankConnection(key, name, access)
+    # A temporary status-check failure must never make the already-created Item look unlinked.
+    try:
+        record_statement_access(connection, statement_product_status(connection), initial=True)
+    except ValidationError:
+        BankStatementAccess.objects.get_or_create(mode=settings.PLAID_MODE, connection_key=key)
+    return connection
 
 
 def disconnect(connection):
@@ -214,6 +222,7 @@ def disconnect(connection):
         raise PlaidError('Bank access was revoked. Dueframe could not remove the local credential file.') from error
     try:
         path.with_suffix('.name').unlink(missing_ok=True)
+        BankStatementAccess.objects.filter(mode=settings.PLAID_MODE, connection_key=connection.key).delete()
     except OSError as error:
         raise PlaidError('Bank access was revoked. Dueframe could not remove the local connection name.') from error
 
@@ -361,18 +370,6 @@ def stage_preview(bank, account, rows, *, queue_only=False, on_created=None):
     return batch
 
 
-def existing_card_statements(access, account_ids):
-    """Fetch Liabilities only for an already activated product. Never add a billable product."""
-    item = call('/item/get', {'access_token': access}).get('item')
-    if not isinstance(item, dict):
-        raise PlaidError('Plaid did not return the connection product status.')
-    if 'liabilities' not in (item.get('billed_products') or []):
-        return None
-    from .bank_dues import parse_card_statements
-    return parse_card_statements(call('/liabilities/get', {'access_token': access,
-                                  'options': {'account_ids': account_ids}}), account_ids)
-
-
 def statement_product_status(connection):
     item = call('/item/get', {'access_token': connection.access_token}).get('item')
     if not isinstance(item, dict):
@@ -380,24 +377,85 @@ def statement_product_status(connection):
     return item
 
 
+def classify_statement_access(item, approved=False):
+    if not isinstance(item, dict):
+        return StatementAccessStatus.UNKNOWN
+    def offered(field):
+        values = item.get(field)
+        return isinstance(values, list) and 'liabilities' in values
+    if offered('billed_products') or offered('products'):
+        return StatementAccessStatus.ENABLED
+    if approved and offered('consented_products'):
+        return StatementAccessStatus.AUTHORIZED
+    if offered('available_products') or offered('consented_products'):
+        return StatementAccessStatus.PERMISSION_REQUIRED
+    if isinstance(item.get('available_products'), list) and (isinstance(item.get('billed_products'), list)
+            or isinstance(item.get('products'), list)):
+        return StatementAccessStatus.NOT_OFFERED
+    return StatementAccessStatus.UNKNOWN
+
+
+@transaction.atomic
+def record_statement_access(connection, item, *, initial=False, approved=False):
+    row, _ = BankStatementAccess.objects.select_for_update().get_or_create(mode=settings.PLAID_MODE,
+                                                                        connection_key=connection.key)
+    status = classify_statement_access(item, row.approved_for_activation or approved)
+    changes = {'status': status, 'checked_at': timezone.now()}
+    if initial and not row.linked_checked_at:
+        changes.update(linked_status=status, linked_checked_at=changes['checked_at'])
+    if approved:
+        changes['approved_for_activation'] = True
+    for key, value in changes.items():
+        setattr(row, key, value)
+    row.save(update_fields=list(changes))
+    return row
+
+
+def bind_statement_access(connection, banks):
+    row, _ = BankStatementAccess.objects.get_or_create(mode=settings.PLAID_MODE, connection_key=connection.key)
+    keys = [account_fingerprint(bank) for bank in banks if bank['kind'] == AccountKind.CREDIT]
+    for mapping in BankAccountMapping.objects.filter(fingerprint__in=keys):
+        BankStatementAccountAccess.objects.update_or_create(mapping=mapping, defaults={'connection': row})
+    return row
+
+
+def existing_card_statements(connection, account_ids):
+    """Only established access or the owner's already-consented, explicitly approved activation."""
+    row = record_statement_access(connection, statement_product_status(connection))
+    if row.status not in (StatementAccessStatus.ENABLED, StatementAccessStatus.AUTHORIZED):
+        return None
+    from .bank_dues import parse_card_statements
+    payload = call('/liabilities/get', {'access_token': connection.access_token, 'options': {'account_ids': account_ids}})
+    if row.status == StatementAccessStatus.AUTHORIZED:
+        # Endpoint succeeded; record active product so the permission control disappears even if
+        # the provider does not expose the additional billed product until the next status call.
+        row.status = StatementAccessStatus.ENABLED
+        row.save(update_fields=['status'])
+    return parse_card_statements(payload, account_ids)
+
+
 def matched_credit_ids(connection):
     banks = bank_accounts(connection.access_token)
     keys = set(BankAccountMapping.objects.filter(account__active=True, account__deleted_at__isnull=True,
                     account__kind=AccountKind.CREDIT).values_list('fingerprint', flat=True))
+    bind_statement_access(connection, banks)
     return [bank['id'] for bank in banks if bank['kind'] == AccountKind.CREDIT and account_fingerprint(bank) in keys]
 
 
 def start_statement_access(connection, user_key):
-    """The owner's Trial confirmation precedes this separate update-mode consent flow."""
+    """The owner's Trial confirmation precedes the legacy / coverage-change consent flow."""
+    item = statement_product_status(connection)
+    row = record_statement_access(connection, item)
+    if row.status in (StatementAccessStatus.ENABLED, StatementAccessStatus.AUTHORIZED):
+        return None
+    if row.status == StatementAccessStatus.NOT_OFFERED:
+        raise PlaidError('This institution still does not offer statement amounts for this connection. Coverage changes infrequently; continue using estimates or statements.')
+    if row.status == StatementAccessStatus.UNKNOWN:
+        raise PlaidError('Statement coverage could not be verified. Try checking availability again later.')
     if not matched_credit_ids(connection):
         raise PlaidError('Match a supported credit card before enabling statement amounts.')
-    item = statement_product_status(connection)
-    if 'liabilities' in (item.get('billed_products') or []):
-        return None
-    if 'liabilities' not in (item.get('available_products') or []):
-        raise PlaidError('This bank connection does not offer Plaid Liabilities.')
     if 'liabilities' in (item.get('consented_products') or []):
-        activate_statement_access(connection)
+        record_statement_access(connection, item, approved=True)
         return None
     link = hosted_link(call('/link/token/create', {
         'user': {'client_user_id': user_key}, 'client_name': 'Dueframe',
@@ -408,15 +466,19 @@ def start_statement_access(connection, user_key):
 
 
 def activate_statement_access(connection):
-    """Called only after the owner opted in and consent is verified. Never run on a normal refresh."""
+    """Verify owner consent, but defer all statement retrieval until the next normal refresh."""
     item = statement_product_status(connection)
-    if 'liabilities' in (item.get('billed_products') or []):
+    row = record_statement_access(connection, item)
+    if row.status == StatementAccessStatus.ENABLED:
         return
     if 'liabilities' not in (item.get('consented_products') or []):
         raise PlaidError('Plaid has not confirmed statement access. Finish the consent in the other tab, then check again.')
-    account_ids = matched_credit_ids(connection)
-    if not account_ids:
+    if not matched_credit_ids(connection):
         raise PlaidError('Match a supported credit card before enabling statement amounts.')
-    # This activates Liabilities only after the signed-in owner explicitly confirmed the free Trial
-    # and granted the new consent. The regular refresh retrieves and stores the bounded statements.
-    call('/liabilities/get', {'access_token': connection.access_token, 'options': {'account_ids': account_ids}})
+    record_statement_access(connection, item, approved=True)
+
+
+def account_statement_access(account):
+    if not configured() or not account or not account.pk or account.kind != AccountKind.CREDIT:
+        return []
+    return list(BankStatementAccountAccess.objects.filter(mapping__account=account, connection__mode=settings.PLAID_MODE).select_related('connection'))

@@ -40,8 +40,8 @@ class BankStatementTests(TestCase):
         return parse_card_statements(self.response(**kwargs), [self.bank['id']], self.today)[self.bank['id']]
 
     def test_no_product_activation_and_safe_parse(self):
-        with patch('ledger.plaid.call', return_value={'item': {'billed_products': ['transactions'], 'products': ['liabilities']}}) as call:
-            self.assertIsNone(plaid.existing_card_statements(self.connection.access_token,[self.bank['id']]))
+        with patch('ledger.plaid.call', return_value={'item': {'billed_products': ['transactions'], 'products': ['transactions'], 'available_products':['liabilities']}}) as call:
+            self.assertIsNone(plaid.existing_card_statements(self.connection,[self.bank['id']]))
             call.assert_called_once_with('/item/get', {'access_token': self.connection.access_token})
         for invalid in ({'last_statement_issue_date': None}, {'next_payment_due_date': str(self.today-timedelta(days=1))},
                         {'minimum_payment_amount': -1}, {'last_statement_balance': 'invalid'}, {'last_statement_balance': None,'minimum_payment_amount': None}):
@@ -96,7 +96,7 @@ class BankStatementTests(TestCase):
         statement.refresh_from_db()
         self.assertEqual(statement.balance_cents,67550)
 
-    def test_owner_reauthorizes_existing_item_without_exchange_and_queues_refresh(self):
+    def test_owner_reauthorizes_existing_item_then_batches_one_refresh(self):
         from pathlib import Path
         from tempfile import TemporaryDirectory
         from .models import BankRefresh
@@ -127,9 +127,12 @@ class BankStatementTests(TestCase):
         with TemporaryDirectory() as root, self.settings(DATA_DIR=Path(root)), \
                 patch('ledger.plaid.connections',return_value=[self.connection]), \
                 patch('ledger.plaid.bank_accounts',return_value=[self.bank]), patch('ledger.plaid.call',side_effect=provider):
-            self.assertContains(self.client.get(url),'Enable statement amounts')
+            self.assertContains(self.client.get(url),'Check statement availability')
+            self.assertNotContains(self.client.get(url),'Enable statement amounts')
             self.assertContains(self.client.post(url,{'action':'start_statement_access','connection':self.connection.key}),'Confirm the requested action')
             self.assertEqual(calls,[])
+            self.assertRedirects(self.client.post(url,{'action':'check_statement_coverage','connection':self.connection.key}),url)
+            self.assertContains(self.client.get(url),'Enable statement amounts')
             self.assertRedirects(self.client.post(url,{'action':'start_statement_access','connection':self.connection.key,'confirm_trial':'yes'}),url)
             self.assertContains(self.client.get(url),'Enable statement amounts for Synthetic bank')
             self.assertNotIn('/liabilities/get',calls)
@@ -137,8 +140,54 @@ class BankStatementTests(TestCase):
             self.assertFalse(BankRefresh.objects.exists())
             consented=True
             self.assertRedirects(self.client.post(url,{'action':'finish'}),url)
-            self.assertTrue(billed)
+            self.assertFalse(billed)
+            self.assertFalse(BankRefresh.objects.exists())
+            self.assertNotIn('/liabilities/get',calls)
+            self.assertNotContains(self.client.get(url),'Enable statement amounts')
+            self.assertContains(self.client.get(url),'Authorized. Refresh all connections once')
+            self.assertRedirects(self.client.post(reverse('bank_refresh')),reverse('import_history'))
             self.assertEqual(BankRefresh.objects.count(),1)
+            with patch('ledger.plaid.current_balances',return_value={self.bank['id']:(100000,self.today)}), \
+                 patch('ledger.plaid.posted_transactions',return_value=[]):
+                self.assertEqual(refresh_connections()['statements_updated'],1)
+            self.assertTrue(billed)
             self.assertEqual(calls.count('/liabilities/get'),1)
             self.assertNotIn('/item/public_token/exchange',calls)
             self.assertNotIn('plaid_link',self.client.session)
+
+    def test_initial_unavailable_coverage_preserved_on_account_and_retry_only_when_missing(self):
+        from .models import BankStatementAccess, StatementAccessStatus
+        self.client.force_login(get_user_model().objects.create_user('coverage-owner'))
+        url=reverse('bank_connection')
+        unavailable={'products':['transactions'],'billed_products':['transactions'],'available_products':[]}
+        row=plaid.record_statement_access(self.connection,unavailable,initial=True)
+        self.assertEqual(row.linked_status,StatementAccessStatus.NOT_OFFERED)
+        plaid.bind_statement_access(self.connection,[self.bank])
+        details=reverse('account_edit',args=[self.card.pk])
+        self.assertContains(self.client.get(details),'at the time of linking')
+        with patch('ledger.plaid.connections',return_value=[self.connection]), \
+             patch('ledger.plaid.call',return_value={'item':unavailable}) as provider:
+            self.assertContains(self.client.get(url),'Enable statement amounts')
+            self.assertContains(self.client.get(url),'coverage does not change often')
+            provider.assert_not_called()
+            response=self.client.post(url,{'action':'start_statement_access','connection':self.connection.key,'confirm_trial':'yes'})
+            self.assertContains(response,'still does not offer statement amounts')
+            self.assertEqual([c.args[0] for c in provider.call_args_list],['/item/get'])
+            self.assertEqual(BankStatementAccess.objects.get().linked_status,StatementAccessStatus.NOT_OFFERED)
+        # Provider begins offering Liabilities (already initialized). Do not show duplicate consent controls.
+        plaid.record_statement_access(self.connection,{'products':['transactions','liabilities'],'billed_products':['transactions','liabilities'],'available_products':[]})
+        with patch('ledger.plaid.connections',return_value=[self.connection]):
+            self.assertNotContains(self.client.get(url),'Enable statement amounts')
+            self.assertContains(self.client.get(details),'coverage has since changed')
+
+    def test_missing_card_data_distinct_from_missing_permission(self):
+        self.client.force_login(get_user_model().objects.create_user('coverage-card-owner'))
+        with patch('ledger.plaid.connections',return_value=[self.connection]), \
+             patch('ledger.plaid.bank_accounts',return_value=[self.bank]), \
+             patch('ledger.plaid.current_balances',return_value={self.bank['id']:(100000,self.today)}), \
+             patch('ledger.plaid.posted_transactions',return_value=[]), \
+             patch('ledger.plaid.call',side_effect=lambda path,data: {'item':{'billed_products':['liabilities']}} if path=='/item/get' else self.response(last_statement_issue_date=None)):
+            result=refresh_connections()
+            self.assertEqual(result['statements_updated'],0)
+            self.assertNotContains(self.client.get(reverse('bank_connection')),'Enable statement amounts')
+            self.assertContains(self.client.get(reverse('account_edit',args=[self.card.pk])),'did not return usable current statement details for this specific card')

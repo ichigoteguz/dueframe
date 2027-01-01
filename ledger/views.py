@@ -21,6 +21,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from .forecast import (active_savings_transfers, cash_forecast, income_dates, next_expected_deposit,
                        overview_checking_projection, upcoming_income)
+from . import plaid
 from .forms import (AccountForm, AllocationsFormSet, CardStatementForm, IncomeReceiptForm, IncomeScheduleForm,
                     JsonUploadForm, ObligationForm, PaymentForm, PromotionForm, QuickAmountForm, RuleForm,
                     SavingsTransferForm)
@@ -326,6 +327,7 @@ def edit_account(request, pk=None):
         'back': 'accounts', 'back_href': None if reviewing else return_location(request),
         'setup_step': 'accounts' if reviewing else None,
         'account_for_payoff': account if pk and not reviewing and account.kind == AccountKind.CREDIT else None,
+        'statement_accesses': plaid.account_statement_access(account) if pk else [],
         'save_label': 'Save and mark reviewed' if reviewing else None,
         'instruction': 'Check the name, account type, activity status, and funding details. Enter balances only when you can date them.' if reviewing else None,
     })
@@ -386,6 +388,7 @@ def statements(request, account_pk):
     account = get_object_or_404(Account.objects.available(), pk=account_pk, kind=AccountKind.CREDIT)
     page = Paginator(account.statements.select_related('obligation'), 12).get_page(request.GET.get('page'))
     return render(request, 'ledger/statements.html', {'account': account, 'page': page,
+                                                       'statement_accesses': plaid.account_statement_access(account),
                                                        'back_href': return_location(request, reverse('accounts'))})
 
 

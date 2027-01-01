@@ -1023,6 +1023,42 @@ class BankAccountMapping(models.Model):
     account = models.ForeignKey(Account, on_delete=models.PROTECT)
 
 
+class StatementAccessStatus(models.TextChoices):
+    UNKNOWN = 'unknown', 'Coverage not checked'
+    ENABLED = 'enabled', 'Statement access enabled'
+    AUTHORIZED = 'authorized', 'Authorized · refresh needed'
+    NOT_OFFERED = 'not_offered', 'Not offered by institution'
+    PERMISSION_REQUIRED = 'permission_required', 'Additional consent needed'
+
+
+class BankStatementAccess(models.Model):
+    # Local connection metadata only. No access tokens, account identifiers or financial data.
+    mode = models.CharField(max_length=8)
+    connection_key = models.CharField(max_length=64)
+    linked_status = models.CharField(max_length=24, choices=StatementAccessStatus, default=StatementAccessStatus.UNKNOWN)
+    linked_checked_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=24, choices=StatementAccessStatus, default=StatementAccessStatus.UNKNOWN)
+    checked_at = models.DateTimeField(null=True, blank=True)
+    approved_for_activation = models.BooleanField(default=False)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['mode', 'connection_key'], name='unique_statement_connection_access')]
+
+    @property
+    def can_enable(self):
+        return (self.status in (StatementAccessStatus.NOT_OFFERED, StatementAccessStatus.PERMISSION_REQUIRED)
+                and self.matched_cards.exists())
+
+
+class BankStatementAccountAccess(models.Model):
+    mapping = models.OneToOneField(BankAccountMapping, on_delete=models.CASCADE, related_name='statement_access')
+    connection = models.ForeignKey(BankStatementAccess, on_delete=models.CASCADE, related_name='matched_cards')
+    # Provider coverage is connection-level; absence of an individual current statement is a separate fact.
+    data_status = models.CharField(max_length=16, choices=[('unknown', 'Not checked'), ('received', 'Statement received'),
+        ('not_returned', 'No current statement returned')], default='unknown')
+    checked_at = models.DateTimeField(null=True, blank=True)
+
+
 class BankRefreshSchedule(models.Model):
     mode = models.CharField(max_length=8, primary_key=True)
     enabled = models.BooleanField(default=False)
