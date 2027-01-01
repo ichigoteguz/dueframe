@@ -31,7 +31,7 @@
   {% if rows %}<div class="table-scroll tracker-scroll">
   <table class="tracker"><thead><tr><th scope="col">Obligation</th><th scope="col">Due</th><th scope="col">Payment target</th><th scope="col">Remaining</th><th scope="col">Status</th><th scope="col">Payment</th></tr></thead><tbody>
   {% for row in rows %}{% with item=row.item state=row.state %}
-  <tr>
+  <tr data-workspace-anchor="obligation-{{ item.pk }}">
     <th scope="row"><a href="{% url 'obligation_edit' item.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ item.label }}</a><small>{{ item.get_route_display }}</small></th>
     <td data-label="Due">{% include 'ledger/tracker_due.html' %}</td>
     <td data-label="Payment target">{% if state.uses_interest_target %}

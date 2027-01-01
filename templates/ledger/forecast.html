@@ -10,7 +10,7 @@
 </nav>
 <div class="cash-flow-panels">
 {% if unassigned %}
-<details class="panel">
+<details class="panel" data-workspace-details="forecast-summary">
   <summary>{{ unassigned|length }} unassigned cash outflow{{ unassigned|pluralize }}</summary>
   <ul class="event-list">{% for label, reason, href in unassigned %}<li><div class="event-name"><a href="{{ href|with_origin:request.get_full_path }}">{{ label }}</a><small>{{ reason }}</small></div></li>{% endfor %}</ul>
 </details>

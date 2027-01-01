@@ -166,7 +166,7 @@ class PlaidPilotTests(TestCase):
                 with self.subTest(name=name):
                     page = self.client.post(self.url, {**form, 'name': name})
                     self.assertContains(page, error)
-                    self.assertContains(page, '<details open>')
+                    self.assertContains(page, '<details data-workspace-details="bank-legacy-rename" open>')
             self.assertContains(self.client.post(self.url, {**form, 'name': 'Other', 'connection': '0' * 64}),
                                 'Choose a saved bank connection.')
             with patch('ledger.plaid.os.replace', side_effect=OSError):

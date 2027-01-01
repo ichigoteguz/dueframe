@@ -1,6 +1,6 @@
-const VERSION = 'dueframe-public-v28';
+const VERSION = 'dueframe-public-v29';
 const PUBLIC_ASSETS = new Set([
-  '/static/ledger/app.css?v=22', '/static/ledger/app.js?v=15', '/static/ledger/theme.js?v=2', '/static/ledger/icon-192.png',
+  '/static/ledger/app.css?v=22', '/static/ledger/app.js?v=15', '/static/ledger/theme.js?v=2', '/static/ledger/workspace.js?v=1', '/static/ledger/icon-192.png',
   '/static/ledger/icon-512.png', '/offline/'
 ]);
 

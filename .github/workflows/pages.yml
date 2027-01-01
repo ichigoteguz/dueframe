@@ -27,6 +27,23 @@ jobs:
           cache: pip
       - run: python -m pip install -r requirements.txt
       - run: DUEFRAME_DATA_DIR="$RUNNER_TEMP/dueframe-tests" python manage.py test
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+      - name: Browser viewport regression tests
+        run: |
+          npm install --prefix "$RUNNER_TEMP/dueframe-browser" --no-audit --no-fund playwright@1.62.1
+          export NODE_PATH="$RUNNER_TEMP/dueframe-browser/node_modules"
+          node "$NODE_PATH/playwright/cli.js" install --with-deps chromium
+          PYTHONPATH=. python -u tests/browser/workspace_fixture.py > "$RUNNER_TEMP/workspace-fixture.log" 2>&1 &
+          fixture=$!
+          trap 'kill "$fixture" 2>/dev/null || true; cat "$RUNNER_TEMP/workspace-fixture.log"' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8176/login/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8176/login/ >/dev/null
+          node tests/browser/workspace.cjs
       - run: python -m demo.build "$RUNNER_TEMP/site"
       - run: python -m demo.verify "$RUNNER_TEMP/site"
       - uses: actions/upload-pages-artifact@v4
