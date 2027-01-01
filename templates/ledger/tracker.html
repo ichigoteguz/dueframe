@@ -36,6 +36,8 @@
     <td data-label="Due">{% include 'ledger/tracker_due.html' %}</td>
     <td data-label="Payment target">{% if state.uses_interest_target %}
       <strong>{{ state.target|money }}</strong><small>Interest-avoidance{% if state.target_source == 'promotion' %} · <a href="{% url 'promotions' item.account_id %}?next={{ request.get_full_path|urlencode:'' }}">0% APR</a>{% endif %}</small>
+    {% elif state.target_source == 'bank_statement' or state.target_source == 'bank_minimum' %}
+      <strong>{{ state.target|money }}</strong><small>Bank-reported {% if state.target_source == 'bank_statement' %}statement balance{% else %}minimum payment{% endif %}</small>
     {% elif state.closed and state.posted or item.legacy_complete or item.early_payoff_on %}{{ state.target|money }}{% else %}
       <form class="inline-amount" action="{% url 'obligation_amount' item.pk %}?next={{ request.get_full_path|urlencode:'' }}" method="post">{% csrf_token %}
         <label class="sr-only" for="amount-{{ item.pk }}">Confirmed amount for {{ item.label }}</label>
@@ -43,7 +45,7 @@
         <button type="submit" class="button secondary compact" aria-label="Save amount for {{ item.label }}">Save</button>
       </form>
       {% if item.source_unverified %}<small>Imported {{ item.expected_cents|money }}</small>{% elif item.confirmed_cents is None and item.expected_history_count is not None %}<small>{% if item.expected_history_count %}Automatic estimate {{ item.expected_cents|money }} · {{ item.expected_history_count }} occurrence{{ item.expected_history_count|pluralize }}{% else %}Automatic estimate unavailable{% endif %}</small>{% elif item.confirmed_cents is None and item.expected_cents is not None %}<small>Estimate {{ item.expected_cents|money }}</small>{% endif %}
-    {% endif %}</td>
+    {% endif %}{% if item.card_statement.is_bank_reported and item.card_statement.minimum_cents is not None and state.target_source != 'bank_minimum' %}<small>Bank minimum {{ item.card_statement.minimum_cents|money }}</small>{% endif %}</td>
     <td data-label="Remaining">{{ state.remaining|money }}{% if state.posted %}<small>{{ state.posted|money }} posted</small>{% endif %}</td>
     <td data-label="Status"><span class="status {{ state.tone }}">{{ state.label }}</span>{% if state.overdue and state.label != 'Overdue' %}<small class="warning-text">Past due</small>{% endif %}</td>
     <td class="tracker-actions">{% if not state.closed %}<div class="actions">

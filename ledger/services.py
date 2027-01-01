@@ -324,6 +324,25 @@ def linked_promotion_schedule(account, plans, today):
     }
 
 
+def account_promotion_amounts(account, promotions, today):
+    """Single source of truth for dated payoff targets and schedule previews."""
+    plans = [(promo, promotion_payoff(promo, today) if promo.definition_id else {}) for promo in promotions]
+    amounts, _ = linked_promotion_schedule(account, plans, today)
+    return amounts
+
+
+def recurring_promotion_preview(rule, today):
+    if not rule or rule.account.kind != AccountKind.CREDIT or not rule.active or not rule.account.active:
+        return []
+    promotions = list(Promotion.objects.filter(account=rule.account, expires_on__gte=today))
+    if not any(promo.definition_id == rule.definition_id for promo in promotions):
+        return []
+    amounts = account_promotion_amounts(rule.account, promotions, today)
+    return [{'due_on': due, 'amount': amount}
+            for (due, definition_id), amount in sorted(amounts.items())
+            if definition_id == rule.definition_id]
+
+
 def promotional_interest_targets(items, today):
     candidates = {(item.account_id, item.definition_id, item.due_on): item.pk for item in items
                   if (item.definition_id and item.occurrence_on is None and item.due_on and item.due_on >= today
@@ -338,8 +357,7 @@ def promotional_interest_targets(items, today):
 
     targets = {}
     for account_id, promotions in promos_by_account.items():
-        plans = [(promo, promotion_payoff(promo, today) if promo.definition_id else {}) for promo in promotions]
-        amounts, _ = linked_promotion_schedule(promotions[0].account, plans, today)
+        amounts = account_promotion_amounts(promotions[0].account, promotions, today)
         for (due, definition_id), amount in amounts.items():
             item_id = candidates.get((account_id, definition_id, due))
             if item_id is not None:
@@ -380,6 +398,16 @@ def position(item, today, promotional_targets=None):
     source = ('confirmed' if item.confirmed_cents is not None else
               'automatic_estimate' if item.expected_history_count is not None else 'estimate')
     statement = getattr(item, 'card_statement', None)
+    if statement and statement.is_bank_reported and item.confirmed_cents is None:
+        # A credit card's statement balance is not its current balance or its
+        # contractual minimum. When a promotion exists, don't demand the entire
+        # promotional principal; retain a scheduled target (below) or minimum.
+        has_promotion = Promotion.objects.filter(account_id=item.account_id, expires_on__gte=item.due_on or today).filter(
+            Q(starts_on__isnull=True) | Q(starts_on__lte=item.due_on or today)).exists()
+        if statement.balance_cents is not None and not has_promotion:
+            target, source = max(0, statement.balance_cents), 'bank_statement'
+        elif statement.minimum_cents is not None:
+            target, source = statement.minimum_cents, 'bank_minimum'
     if statement and statement.interest_saving_cents is not None:
         target, source = statement.interest_saving_cents, 'statement'
     if item.interest_target_cents is not None:
@@ -392,6 +420,11 @@ def position(item, today, promotional_targets=None):
         if recorded:
             latest = max(recorded, key=lambda a: (a.payment.recorded_at, a.pk))
             target, source = latest.promotion_target_cents, 'recorded_promotion'
+    if (statement and statement.is_bank_reported and statement.minimum_cents is not None
+            and source in ('bank_statement', 'bank_minimum', 'promotion', 'recorded_promotion')
+            and (target is None or target < statement.minimum_cents)):
+        # Minimum is part of the target, not an additional charge.
+        target = statement.minimum_cents
     balance = max(0, target - posted) if target is not None else None
     overdue = item.due_on is not None and item.due_on < today
     if item.not_applicable:

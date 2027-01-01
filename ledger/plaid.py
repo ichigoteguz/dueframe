@@ -152,6 +152,10 @@ def start_link(user_key):
         'country_codes': ['US'], 'language': 'en', 'products': ['transactions'],
         'hosted_link': {}, 'transactions': {'days_requested': 30},
     })
+    return hosted_link(result)
+
+
+def hosted_link(result):
     url = result.get('hosted_link_url', '')
     token = result.get('link_token')
     expires = result.get('expiration')
@@ -355,3 +359,64 @@ def stage_preview(bank, account, rows, *, queue_only=False, on_created=None):
     if on_created:
         on_created(batch)
     return batch
+
+
+def existing_card_statements(access, account_ids):
+    """Fetch Liabilities only for an already activated product. Never add a billable product."""
+    item = call('/item/get', {'access_token': access}).get('item')
+    if not isinstance(item, dict):
+        raise PlaidError('Plaid did not return the connection product status.')
+    if 'liabilities' not in (item.get('billed_products') or []):
+        return None
+    from .bank_dues import parse_card_statements
+    return parse_card_statements(call('/liabilities/get', {'access_token': access,
+                                  'options': {'account_ids': account_ids}}), account_ids)
+
+
+def statement_product_status(connection):
+    item = call('/item/get', {'access_token': connection.access_token}).get('item')
+    if not isinstance(item, dict):
+        raise PlaidError('Plaid did not return the connection product status.')
+    return item
+
+
+def matched_credit_ids(connection):
+    banks = bank_accounts(connection.access_token)
+    keys = set(BankAccountMapping.objects.filter(account__active=True, account__deleted_at__isnull=True,
+                    account__kind=AccountKind.CREDIT).values_list('fingerprint', flat=True))
+    return [bank['id'] for bank in banks if bank['kind'] == AccountKind.CREDIT and account_fingerprint(bank) in keys]
+
+
+def start_statement_access(connection, user_key):
+    """The owner's Trial confirmation precedes this separate update-mode consent flow."""
+    if not matched_credit_ids(connection):
+        raise PlaidError('Match a supported credit card before enabling statement amounts.')
+    item = statement_product_status(connection)
+    if 'liabilities' in (item.get('billed_products') or []):
+        return None
+    if 'liabilities' not in (item.get('available_products') or []):
+        raise PlaidError('This bank connection does not offer Plaid Liabilities.')
+    if 'liabilities' in (item.get('consented_products') or []):
+        activate_statement_access(connection)
+        return None
+    link = hosted_link(call('/link/token/create', {
+        'user': {'client_user_id': user_key}, 'client_name': 'Dueframe',
+        'country_codes': ['US'], 'language': 'en', 'access_token': connection.access_token,
+        'additional_consented_products': ['liabilities'], 'hosted_link': {},
+    }))
+    return {**link, 'statement_connection': connection.key, 'statement_name': connection.name}
+
+
+def activate_statement_access(connection):
+    """Called only after the owner opted in and consent is verified. Never run on a normal refresh."""
+    item = statement_product_status(connection)
+    if 'liabilities' in (item.get('billed_products') or []):
+        return
+    if 'liabilities' not in (item.get('consented_products') or []):
+        raise PlaidError('Plaid has not confirmed statement access. Finish the consent in the other tab, then check again.')
+    account_ids = matched_credit_ids(connection)
+    if not account_ids:
+        raise PlaidError('Match a supported credit card before enabling statement amounts.')
+    # This activates Liabilities only after the signed-in owner explicitly confirmed the free Trial
+    # and granted the new consent. The regular refresh retrieves and stores the bounded statements.
+    call('/liabilities/get', {'access_token': connection.access_token, 'options': {'account_ids': account_ids}})

@@ -62,7 +62,7 @@
   </section>
   {% endif %}
   {% if link %}
-  <section class="panel data-card"><h2>Finish bank sign-in</h2><p>Open Plaid in a new tab and authorize the accounts you want Dueframe to read. Return here and select <strong>Check connection</strong> to finish. Then choose <strong>Load bank accounts</strong> to match your accounts.</p>
+  <section class="panel data-card"><h2>{% if link.statement_connection %}Enable statement amounts for {{ link.statement_name }}{% else %}Finish bank sign-in{% endif %}</h2><p>{% if link.statement_connection %}Open Plaid in a new tab and grant statement access to your existing bank connection. Return here and select <strong>Check connection</strong> to verify consent and queue a refresh. No new connection is created.{% else %}Open Plaid in a new tab and authorize the accounts you want Dueframe to read. Return here and select <strong>Check connection</strong> to finish. Then choose <strong>Load bank accounts</strong> to match your accounts.{% endif %}</p>
     <div class="actions"><a class="button primary" href="{{ link.url }}" target="_blank" rel="noopener noreferrer">Open Plaid sign-in</a><form method="post">{% csrf_token %}<button class="button secondary" name="action" value="finish" type="submit">Check connection</button></form></div>
   </section>
   {% else %}
@@ -84,6 +84,10 @@
       {% else %}
         <form method="post">{% csrf_token %}<input type="hidden" name="connection" value="{{ key }}"><button class="button secondary" name="action" value="accounts" type="submit">Load bank accounts</button></form>
       {% endif %}
+      {% if not link %}<details><summary>Enable statement amounts</summary>
+        <p>Request credit-card statement balances, minimum payments and due dates through Plaid Liabilities on this existing bank connection. Not all institutions support it. This is a separate product; only enable it if your Plaid Dashboard confirms that your plan is still the free Trial.{% if not sandbox %} <a href="https://dashboard.plaid.com/overview" rel="noreferrer">Check plan</a>.{% endif %}</p>
+        <form class="form-stack" method="post">{% csrf_token %}<input type="hidden" name="connection" value="{{ key }}"><label class="check-label"><input type="checkbox" name="confirm_trial" value="yes" required>{% if sandbox %}Use fictional Sandbox accounts{% else %}My Plaid Dashboard shows the free Trial plan{% endif %}</label><button class="button secondary" name="action" value="start_statement_access" type="submit">Enable statement amounts</button></form>
+      </details>{% endif %}
       <details{% if rename_form.is_bound %} open{% endif %}>
         <summary>Rename connection</summary>
         <p>Only the name shown in Dueframe changes. Your bank login and account matches stay in place.</p>
