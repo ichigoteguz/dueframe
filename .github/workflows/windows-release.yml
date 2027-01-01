@@ -5,12 +5,12 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Prepare an image, build prerelease packages, or publish a tested stable release
+        description: Prepare an image, build prerelease packages, or publish a tested release
         type: choice
         required: true
-        options: [prepare-image, build-prerelease, publish-release]
+        options: [prepare-image, build-prerelease, publish-prerelease, publish-release]
       version:
-        description: Version for build-prerelease or publish-release (for example, v0.1.0)
+        description: Version for a build or publication (for example, v0.5.0)
         type: string
 
 permissions:
@@ -72,7 +72,7 @@ jobs:
           printf 'Set the package to Public on first use, then follow the private test instructions in `installer/RELEASE.md`.\n' >> "$GITHUB_STEP_SUMMARY"
 
   verify-image:
-    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.operation == 'build-prerelease' || inputs.operation == 'publish-release')
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.operation == 'build-prerelease' || inputs.operation == 'publish-prerelease' || inputs.operation == 'publish-release')
     needs: windows-check
     runs-on: ubuntu-latest
     outputs:
@@ -147,12 +147,15 @@ jobs:
           retention-days: 2
 
   publish:
-    if: inputs.operation == 'publish-release'
+    if: inputs.operation == 'publish-release' || inputs.operation == 'publish-prerelease'
     needs: [package, verify-image]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: dueframe-release
@@ -162,12 +165,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.version }}
           RELEASE_IMAGE: ${{ needs.verify-image.outputs.image }}
+          RELEASE_OPERATION: ${{ inputs.operation }}
         run: |
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           test "$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)" = "$GITHUB_SHA"
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" >/dev/null 2>&1; then
             test "$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq .sha)" = "$GITHUB_SHA"
           fi
+          (cd release; tr -d '\r' < SHA256SUMS.txt > "$RUNNER_TEMP/dueframe-checksums.txt"; sha256sum -c "$RUNNER_TEMP/dueframe-checksums.txt")
+          if [ -f "docs/releases/$RELEASE_TAG.md" ]; then
+            cp "docs/releases/$RELEASE_TAG.md" "$RUNNER_TEMP/dueframe-release.md"
+          else
           cat > "$RUNNER_TEMP/dueframe-release.md" <<'EOF'
           Download **Dueframe-Setup.exe** on Windows 11 x64. This build is unsigned, so Windows may warn or block it. The **Dueframe-Docker.zip** bundle and [manual setup guide](https://github.com/ichigoteguz/dueframe/blob/main/docs/install-windows.md#install-with-docker-if-the-wizard-is-blocked) provide another way to install.
 
@@ -175,7 +183,12 @@ jobs:
 
           Developed with OpenAI Codex
           EOF
+          fi
           jq -n --arg version "$RELEASE_TAG" --arg revision "$GITHUB_SHA" --arg image "$RELEASE_IMAGE" \
             '{schema: 1, version: $version, revision: $revision, image: $image, minimum_updater: 1}' > release/dueframe-update.json
-          gh release create "$RELEASE_TAG" release/Dueframe-Setup.exe release/Dueframe-Docker.zip release/SHA256SUMS.txt release/dueframe-update.json \
+          flags=()
+          if [ "$RELEASE_OPERATION" = publish-prerelease ]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "$RELEASE_TAG" "${flags[@]}" release/Dueframe-Setup.exe release/Dueframe-Docker.zip release/SHA256SUMS.txt release/dueframe-update.json \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Dueframe $RELEASE_TAG" --notes-file "$RUNNER_TEMP/dueframe-release.md"

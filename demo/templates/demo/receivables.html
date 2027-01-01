@@ -1,5 +1,5 @@
 {% extends 'demo/base.html' %}{% load ledger_display %}
-{% block introduction %}<p>Fictional amounts owed to the owner, separate from bank balances and liabilities.</p>{% endblock %}
+{% block introduction %}<p>Fictional amounts owed to the owner, separate from bank balances and liabilities. In the full app, the first and final payment dates can calculate installment amounts automatically.</p>{% endblock %}
 {% block content %}
 <section class="panel"><dl class="account-stats"><div><dt>Total outstanding</dt><dd>{{ outstanding|money }}</dd></div><div><dt>Total repaid</dt><dd>{{ repaid|money }}</dd></div></dl></section>
 <div class="dashboard-grid">
