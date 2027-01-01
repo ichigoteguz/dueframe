@@ -431,6 +431,10 @@ class Obligation(models.Model):
         return f'{self.label} · {self.billing_month:%b %Y}'
 
 
+BANK_STATEMENT_SOURCE = 'Plaid · bank-reported statement'
+REVIEWED_BANK_STATEMENT_SOURCE = 'Plaid · manually reviewed statement'
+
+
 class CardStatement(models.Model):
     account = models.ForeignKey(Account, on_delete=models.PROTECT, related_name='statements')
     obligation = models.OneToOneField(Obligation, on_delete=models.PROTECT, related_name='card_statement', null=True, blank=True)
@@ -444,6 +448,10 @@ class CardStatement(models.Model):
     class Meta:
         ordering = ['-closed_on', '-id']
         constraints = [models.UniqueConstraint(fields=['account', 'closed_on'], name='one_statement_per_account_close')]
+
+    @property
+    def is_bank_reported(self):
+        return self.source in (BANK_STATEMENT_SOURCE, REVIEWED_BANK_STATEMENT_SOURCE)
 
     def clean(self):
         if self.obligation_id and Obligation.objects.filter(pk=self.obligation_id).exclude(account_id=self.account_id).exists():

@@ -27,6 +27,7 @@ class CashFlow:
     estimated: bool = False
     transfer: bool = False
     automatic_estimate: bool = False
+    payoff_estimate: bool = False
 
 
 def income_dates(schedule, start, end):
@@ -323,7 +324,8 @@ def cash_forecast(today, end):
         else:
             amount = -remaining if remaining is not None else None
             flows[item.funding_id].append(CashFlow(max(today, on), item.label, amount, href, estimated=state.estimated,
-                                                   automatic_estimate=state.automatic_estimate))
+                                                   automatic_estimate=state.automatic_estimate,
+                                                   payoff_estimate=state.target_source in ("promotion", "recorded_promotion")))
 
     reports = [account_projection(account, opening.get(account.pk), flows[account.pk], issues[account.pk], today)
                for account in accounts]

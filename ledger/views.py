@@ -35,7 +35,7 @@ from .portability import csv_export, json_export, json_import
 from .services import (PAYMENT_EVENT_FIELDS, TRANSITIONS, active_obligations, active_payoffs, advance_payment, calendar_days,
                        calendar_weeks, dollars, generate_through, linked_promotion_schedule, month_of,
                        obligation_positions, planning_obligations, position, promotion_payoff, quick_payment,
-                       record_payment, refresh_future, shift_month, totals, valid_month, visible_installments,
+                       record_payment, recurring_promotion_preview, refresh_future, shift_month, totals, valid_month, visible_installments,
                        weekly_payment_subtotals, with_payoff_date)
 from .setup_guidance import GUIDE, WORKBOOK
 from .setup_review import REVIEW_STEPS, resolve_import_entry, review_queues, tracker_source
@@ -399,7 +399,10 @@ def edit_statement(request, account_pk, pk=None):
     form = CardStatementForm(request.POST if request.method == 'POST' else None, instance=statement)
     back_href = return_location(request, reverse('statements', args=[account.pk]))
     if request.method == 'POST' and form.is_valid():
-        form.save()
+        saved = form.save(commit=False)
+        if statement.is_bank_reported:
+            saved.source = 'Plaid · manually reviewed statement'
+        saved.save()
         messages.success(request, 'Statement saved.')
         return redirect(back_href)
     return render(request, 'ledger/form.html', {
@@ -446,6 +449,8 @@ def definitions(request):
     entries = [(definition, next(iter(definition.rules.all()), None))
                for definition in scheduled.prefetch_related(Prefetch('rules', queryset=Rule.objects.select_related('account')))]
     for _, rule in entries:
+        if rule:
+            rule.promotion_preview = recurring_promotion_preview(rule, timezone.localdate())
         if rule and rule.estimate_from_history:
             rule.history_amount, rule.history_count = history_estimate(estimate_history(rule))
     return render(request, 'ledger/definitions.html', {'entries': entries, 'back_href': return_location(request)})
@@ -503,6 +508,7 @@ def edit_definition(request, pk=None):
     estimate_amount, estimate_count = history_estimate(estimate_history(prior)) if prior else (None, 0)
     return render(request, 'ledger/form.html', {
         'recurring_estimate_preview': True, 'estimate_amount': estimate_amount, 'estimate_count': estimate_count,
+        'promotion_preview': recurring_promotion_preview(prior, timezone.localdate()),
         'form': form, 'title': 'Review imported schedule' if reviewing else ('Edit recurring obligation' if pk else 'New recurring obligation'),
         'inline_account_form': AccountForm(prefix='new-account') if not pk else None,
         'back': 'definitions', 'back_href': None if reviewing else return_location(request),

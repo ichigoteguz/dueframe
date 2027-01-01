@@ -6,6 +6,7 @@ from django.db import OperationalError, transaction
 from django.utils import timezone
 
 from . import plaid
+from .bank_dues import save_bank_statement
 from .models import Account, BankAccountMapping, BankRefresh, BankRefreshSchedule, StatementImportRow
 from .statement_imports import MAX_ROWS
 
@@ -28,7 +29,7 @@ def save_balance(account, balance):
 
 
 def refresh_connections(progress=None, on_batch_created=None):
-    report = {'checked': 0, 'queued': 0, 'balances_updated': 0, 'issues': []}
+    report = {'checked': 0, 'queued': 0, 'balances_updated': 0, 'statements_updated': 0, 'statement_connections_unavailable': 0, 'issues': []}
     issues = report['issues']
     try:
         connections = plaid.connections()
@@ -74,6 +75,18 @@ def refresh_connections(progress=None, on_batch_created=None):
             except ValidationError as problem:
                 issues.append({'bank': connection.name, 'message': f'Balances could not be refreshed. {problem.messages[0]}'})
 
+            credit_ids = [bank['id'] for bank, account, _ in matched if account.kind == 'credit']
+            statements = None
+            if credit_ids:
+                if progress:
+                    progress(report, index, total, connection.name, 'Checking statement amounts')
+                try:
+                    statements = plaid.existing_card_statements(connection.access_token, credit_ids)
+                    if statements is None:
+                        report['statement_connections_unavailable'] += 1
+                except ValidationError as problem:
+                    issues.append({'bank': connection.name, 'message': f'Statement amounts could not be refreshed. {problem.messages[0]}'})
+
             for bank, account, context in matched:
                 if progress:
                     progress(report, index, total, connection.name, 'Checking transactions')
@@ -83,6 +96,11 @@ def refresh_connections(progress=None, on_batch_created=None):
                         report['balances_updated'] += 1
                     except ValidationError as problem:
                         issues.append({**context, 'message': problem.messages[0]})
+                if statements and bank['id'] in statements:
+                    try:
+                        report['statements_updated'] += bool(save_bank_statement(account, statements[bank['id']]))
+                    except ValidationError as problem:
+                        issues.append({**context, 'message': f'Statement amount kept for review. {problem.messages[0]}'})
                 try:
                     rows = plaid.posted_transactions(connection.access_token, bank, 30)
                     report['checked'] += 1
@@ -127,7 +145,7 @@ def process_pending_refresh():
     pending = BankRefresh.objects.filter(mode=settings.PLAID_MODE, completed_at__isnull=True).first()
     if pending is None:
         return
-    latest = {'checked': 0, 'queued': 0, 'balances_updated': 0, 'issues': []}
+    latest = {'checked': 0, 'queued': 0, 'balances_updated': 0, 'statements_updated': 0, 'statement_connections_unavailable': 0, 'issues': []}
 
     def save_progress(report, done, total, bank, phase):
         nonlocal latest

@@ -189,6 +189,8 @@ class BankRefreshTests(TestCase):
             return [banks['balance-error']] if access == connections[1].access_token else list(banks.values())[:-1]
 
         def fetch_balances(path, data):
+            if path == '/item/get':
+                return {'item': {'billed_products': ['transactions']}}
             self.assertEqual(path, '/accounts/balance/get')
             if data['access_token'] == connections[1].access_token:
                 raise plaid.PlaidError('Synthetic balance request failed.')
@@ -209,7 +211,7 @@ class BankRefreshTests(TestCase):
                 patch('ledger.plaid.posted_transactions', side_effect=fetch_transactions):
             report = refresh_connections()
 
-        self.assertEqual(provider.call_count, 2)
+        self.assertEqual(provider.call_count, 3)
         self.assertEqual((report['balances_updated'], report['checked'], report['queued']), (1, 3, 3))
         self.assertEqual(set(StatementImport.objects.values_list('account__name', flat=True)),
                          {'savings', 'newer', 'balance-error'})

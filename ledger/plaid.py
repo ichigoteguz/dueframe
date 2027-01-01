@@ -355,3 +355,15 @@ def stage_preview(bank, account, rows, *, queue_only=False, on_created=None):
     if on_created:
         on_created(batch)
     return batch
+
+
+def existing_card_statements(access, account_ids):
+    """Fetch Liabilities only for an already activated product. Never add a billable product."""
+    item = call('/item/get', {'access_token': access}).get('item')
+    if not isinstance(item, dict):
+        raise PlaidError('Plaid did not return the connection product status.')
+    if 'liabilities' not in (item.get('billed_products') or []):
+        return None
+    from .bank_dues import parse_card_statements
+    return parse_card_statements(call('/liabilities/get', {'access_token': access,
+                                  'options': {'account_ids': account_ids}}), account_ids)
