@@ -7,7 +7,7 @@ from django.utils import timezone
 
 from . import plaid
 from .bank_dues import save_bank_statement
-from .models import Account, BankAccountMapping, BankRefresh, BankRefreshSchedule, StatementImportRow
+from .models import Account, BankAccountMapping, BankStatementAccountAccess, BankRefresh, BankRefreshSchedule, StatementImportRow
 from .statement_imports import MAX_ROWS
 
 
@@ -81,7 +81,13 @@ def refresh_connections(progress=None, on_batch_created=None):
                 if progress:
                     progress(report, index, total, connection.name, 'Checking statement amounts')
                 try:
-                    statements = plaid.existing_card_statements(connection.access_token, credit_ids)
+                    plaid.bind_statement_access(connection, [bank for bank, _, _ in matched])
+                    statements = plaid.existing_card_statements(connection, credit_ids)
+                    if statements is not None:
+                        for bank, account, _ in matched:
+                            if bank['id'] in credit_ids:
+                                BankStatementAccountAccess.objects.filter(mapping__fingerprint=plaid.account_fingerprint(bank)).update(
+                                    data_status='received' if bank['id'] in statements else 'not_returned', checked_at=timezone.now())
                     if statements is None:
                         report['statement_connections_unavailable'] += 1
                 except ValidationError as problem:

@@ -5,6 +5,7 @@
   <div><a class="back" href="{{ back_href }}">‹ {% if request.GET.next %}Back{% else %}Accounts{% endif %}</a><h1>Statements {% help_tip 'plan_statements' %}</h1><p>{{ account }}</p></div>
   <div class="actions"><a class="button secondary" href="{% url 'promotions' account.pk %}?next={{ request.get_full_path|urlencode:'' }}">0% APR payoff</a><a class="button primary" href="{% url 'statement_new' account.pk %}?next={{ request.get_full_path|urlencode:'' }}">Add statement</a></div>
 </header>
+{% if statement_accesses %}{% include 'ledger/account_statement_access.html' %}{% endif %}
 <div class="card-grid">
   {% for statement in page %}
   <article class="panel data-card">

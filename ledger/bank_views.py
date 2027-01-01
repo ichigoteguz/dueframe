@@ -17,7 +17,7 @@ from django.views.decorators.http import require_http_methods, require_POST, req
 
 from . import plaid
 from .navigation import return_location
-from .models import Account, BankAccountMapping, BankRefresh, BankRefreshSchedule
+from .models import Account, BankAccountMapping, BankStatementAccess, BankRefresh, BankRefreshSchedule, StatementAccessStatus
 from .statement_imports import PDF_ACCOUNT_KINDS
 
 
@@ -133,6 +133,16 @@ def bank_connection(request):
                         plaid.rename_connection(selected_key, rename_form.cleaned_data['name'])
                     messages.success(request, 'Bank connection renamed.')
                     return redirect(request.get_full_path())
+            elif action == 'cancel_link':
+                request.session.pop('plaid_link', None)
+                return redirect(request.get_full_path())
+            elif action == 'check_statement_coverage':
+                connection = next((item for item in connections if item.key == selected_key), None)
+                if connection is None:
+                    raise ValidationError('Choose a saved bank connection.')
+                plaid.record_statement_access(connection, plaid.statement_product_status(connection))
+                plaid.bind_statement_access(connection, plaid.bank_accounts(connection.access_token))
+                return redirect(request.get_full_path())
             elif action in ('start', 'finish', 'disconnect', 'start_statement_access'):
                 with _connection_change:
                     if action == 'start' and request.POST.get('confirm_trial') == 'yes':
@@ -150,16 +160,14 @@ def bank_connection(request):
                         if update:
                             request.session['plaid_link'] = update
                         else:
-                            BankRefresh.objects.get_or_create(mode=settings.PLAID_MODE, completed_at=None)
-                            messages.success(request, 'Statement access is enabled. Refresh queued.')
+                            messages.success(request, 'Statement access authorized. You can authorize the next bank, then refresh all connections once.')
                     elif action == 'finish' and link:
                         if link.get('statement_connection'):
                             connection = next((item for item in connections if item.key == link['statement_connection']), None)
                             if connection is None:
                                 raise ValidationError('This bank connection has been removed.')
                             plaid.activate_statement_access(connection)
-                            BankRefresh.objects.get_or_create(mode=settings.PLAID_MODE, completed_at=None)
-                            messages.success(request, f'{connection.name} statement access enabled. Refresh queued.')
+                            messages.success(request, f'{connection.name} statement access authorized. Authorize any other banks, then refresh all connections once.')
                         else:
                             connection = plaid.finish_link(link['token'])
                             messages.success(request, f'{connection.name} connected. Load accounts to preview posted activity.')
@@ -178,6 +186,12 @@ def bank_connection(request):
                 if connection is None:
                     raise ValidationError('Choose a saved bank connection.')
                 banks = plaid.bank_accounts(connection.access_token)
+                coverage = plaid.bind_statement_access(connection, banks)
+                if coverage.status == StatementAccessStatus.UNKNOWN:
+                    try:
+                        plaid.record_statement_access(connection, plaid.statement_product_status(connection))
+                    except ValidationError:
+                        pass  # still allow normal account mapping and transaction workflow
                 local = {row.fingerprint: row.account for row in BankAccountMapping.objects.select_related('account')}
                 mappings = [(bank, local.get(plaid.account_fingerprint(bank))) for bank in banks]
                 if banks:
@@ -194,10 +208,13 @@ def bank_connection(request):
                         raise ValidationError('Choose a Dueframe account of the same type as the bank account.')
                     if action == 'match':
                         plaid.save_account_match(selected, account)
+                        plaid.bind_statement_access(connection, [selected])
                         messages.success(request, 'Account matched. Use Refresh all connections to update its balance and queue new activity.')
                         return redirect(request.get_full_path())
                     rows = plaid.posted_transactions(connection.access_token, selected, form.cleaned_data['days'])
-                    if batch := plaid.stage_preview(selected, account, rows):
+                    batch = plaid.stage_preview(selected, account, rows)
+                    plaid.bind_statement_access(connection, [selected])
+                    if batch:
                         return redirect(reverse('statement_import_review', args=[batch.pk],
                                                 query={'next': request.get_full_path()} if return_location(request) else None))
                     messages.info(request, 'There are no new posted transactions to review in this range.')
@@ -210,12 +227,13 @@ def bank_connection(request):
         next_refresh_on = max(today, schedule.first_refresh_on or today)
         if last_automatic and last_automatic.automatic_for >= next_refresh_on:
             next_refresh_on = last_automatic.automatic_for + timedelta(days=1)
+    coverages = {row.connection_key: row for row in BankStatementAccess.objects.filter(mode=settings.PLAID_MODE)} if enabled else {}
     return render(request, 'ledger/bank_connection.html', {
         'enabled': enabled,
         'back_href': return_location(request, reverse('data_tools')),
         'connections': [
             (item.key, item.name, rename_form if rename_form is not None and item.key == selected_key else
-             BankRenameForm(auto_id=f'bank-{item.key}-%s', initial={'name': item.name}))
+             BankRenameForm(auto_id=f'bank-{item.key}-%s', initial={'name': item.name}), coverages.get(item.key))
             for item in connections
         ],
         'selected_key': selected_key, 'link': link, 'form': form,
