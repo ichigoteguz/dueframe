@@ -133,16 +133,37 @@ def bank_connection(request):
                         plaid.rename_connection(selected_key, rename_form.cleaned_data['name'])
                     messages.success(request, 'Bank connection renamed.')
                     return redirect(request.get_full_path())
-            elif action in ('start', 'finish', 'disconnect'):
+            elif action in ('start', 'finish', 'disconnect', 'start_statement_access'):
                 with _connection_change:
                     if action == 'start' and request.POST.get('confirm_trial') == 'yes':
                         if not link:
                             owner = salted_hmac('dueframe-plaid-owner', str(request.user.pk)).hexdigest()
                             request.session['plaid_link'] = plaid.start_link(owner)
+                    elif action == 'start_statement_access' and request.POST.get('confirm_trial') == 'yes':
+                        if link:
+                            raise ValidationError('Finish the current Plaid sign-in before starting another.')
+                        connection = next((item for item in connections if item.key == selected_key), None)
+                        if connection is None:
+                            raise ValidationError('Choose a saved bank connection.')
+                        owner = salted_hmac('dueframe-plaid-owner', str(request.user.pk)).hexdigest()
+                        update = plaid.start_statement_access(connection, owner)
+                        if update:
+                            request.session['plaid_link'] = update
+                        else:
+                            BankRefresh.objects.get_or_create(mode=settings.PLAID_MODE, completed_at=None)
+                            messages.success(request, 'Statement access is enabled. Refresh queued.')
                     elif action == 'finish' and link:
-                        connection = plaid.finish_link(link['token'])
+                        if link.get('statement_connection'):
+                            connection = next((item for item in connections if item.key == link['statement_connection']), None)
+                            if connection is None:
+                                raise ValidationError('This bank connection has been removed.')
+                            plaid.activate_statement_access(connection)
+                            BankRefresh.objects.get_or_create(mode=settings.PLAID_MODE, completed_at=None)
+                            messages.success(request, f'{connection.name} statement access enabled. Refresh queued.')
+                        else:
+                            connection = plaid.finish_link(link['token'])
+                            messages.success(request, f'{connection.name} connected. Load accounts to preview posted activity.')
                         request.session.pop('plaid_link', None)
-                        messages.success(request, f'{connection.name} connected. Load accounts to preview posted activity.')
                     elif action == 'disconnect' and selected_key and request.POST.get('confirm_disconnect') == 'yes':
                         connection = plaid.read_connection(selected_key)
                         if connection is None:

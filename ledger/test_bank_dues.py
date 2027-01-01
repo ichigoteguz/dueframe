@@ -95,3 +95,50 @@ class BankStatementTests(TestCase):
         self.assertFalse(save_bank_statement(self.card,self.facts(last_statement_balance=Decimal('123.45'))))
         statement.refresh_from_db()
         self.assertEqual(statement.balance_cents,67550)
+
+    def test_owner_reauthorizes_existing_item_without_exchange_and_queues_refresh(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from .models import BankRefresh
+        self.client.force_login(get_user_model().objects.create_user('statement-access-owner'))
+        url=reverse('bank_connection')
+        consented=False
+        billed=False
+        calls=[]
+        def provider(path,data):
+            nonlocal billed
+            calls.append(path)
+            if path == '/item/get':
+                return {'item': {'billed_products':['transactions', *(['liabilities'] if billed else [])],
+                    'available_products': [] if billed else ['liabilities'],
+                    'consented_products':['liabilities'] if consented else []}}
+            if path == '/link/token/create':
+                self.assertEqual(data['access_token'],self.connection.access_token)
+                self.assertEqual(data['additional_consented_products'],['liabilities'])
+                self.assertNotIn('products',data)
+                return {'link_token':'link-production-synthetic', 'hosted_link_url':'https://secure.plaid.com/hl/synthetic',
+                    'expiration':(timezone.now()+timedelta(minutes=20)).isoformat()}
+            if path == '/liabilities/get':
+                self.assertTrue(consented)
+                self.assertEqual(data['options']['account_ids'],[self.bank['id']])
+                billed=True
+                return self.response()
+            raise AssertionError(path)
+        with TemporaryDirectory() as root, self.settings(DATA_DIR=Path(root)), \
+                patch('ledger.plaid.connections',return_value=[self.connection]), \
+                patch('ledger.plaid.bank_accounts',return_value=[self.bank]), patch('ledger.plaid.call',side_effect=provider):
+            self.assertContains(self.client.get(url),'Enable statement amounts')
+            self.assertContains(self.client.post(url,{'action':'start_statement_access','connection':self.connection.key}),'Confirm the requested action')
+            self.assertEqual(calls,[])
+            self.assertRedirects(self.client.post(url,{'action':'start_statement_access','connection':self.connection.key,'confirm_trial':'yes'}),url)
+            self.assertContains(self.client.get(url),'Enable statement amounts for Synthetic bank')
+            self.assertNotIn('/liabilities/get',calls)
+            self.assertContains(self.client.post(url,{'action':'finish'}),'Plaid has not confirmed statement access')
+            self.assertFalse(BankRefresh.objects.exists())
+            consented=True
+            self.assertRedirects(self.client.post(url,{'action':'finish'}),url)
+            self.assertTrue(billed)
+            self.assertEqual(BankRefresh.objects.count(),1)
+            self.assertEqual(calls.count('/liabilities/get'),1)
+            self.assertNotIn('/item/public_token/exchange',calls)
+            self.assertNotIn('plaid_link',self.client.session)
