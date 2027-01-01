@@ -209,7 +209,7 @@ Open **Transactions → Categories & rules** to create a rule manually or review
 
 ## Filter and reconcile transactions
 
-When you open an edit or detail form from another Dueframe view, saving or canceling returns to that view with its original filters, month, page, and nested navigation intact. Invalid submissions stay in the form. Workflows that still need an import review or a one-time agent token keep that required step visible.
+When you open an edit or detail form from another Dueframe view, saving or canceling returns to that view with its original filters, month, page, nested navigation and scroll position intact. Reloads and same-page actions also preserve the working position and expanded sections in the current browser tab. Explicit main-menu navigation starts at the top, and a new view does not inherit another view’s position. Bank statement authorization stays in the corresponding bank card. Invalid submissions stay in the form. Workflows that still need an import review or a one-time agent token keep that required step visible.
 
 In **Transactions**, selecting a custom main type includes its subtypes, including archived subtypes with historical transactions. Selecting a subtype on its own shows that subtype. A built-in type continues to include all transactions with its accounting behavior.
 

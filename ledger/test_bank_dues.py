@@ -134,7 +134,24 @@ class BankStatementTests(TestCase):
             self.assertRedirects(self.client.post(url,{'action':'check_statement_coverage','connection':self.connection.key}),url)
             self.assertContains(self.client.get(url),'Enable statement amounts')
             self.assertRedirects(self.client.post(url,{'action':'start_statement_access','connection':self.connection.key,'confirm_trial':'yes'}),url)
-            self.assertContains(self.client.get(url),'Enable statement amounts for Synthetic bank')
+            page = self.client.get(url)
+            self.assertContains(page,'Enable statement amounts for Synthetic bank')
+            from html.parser import HTMLParser
+            class AuthorizationLocation(HTMLParser):
+                bank = None
+                locations = []
+                def handle_starttag(self, tag, attrs):
+                    attrs = dict(attrs)
+                    if tag == 'article':
+                        self.bank = attrs.get('data-workspace-anchor')
+                    if tag == 'section' and attrs.get('aria-label') == 'Statement authorization':
+                        self.locations.append(self.bank)
+                def handle_endtag(self, tag):
+                    if tag == 'article':
+                        self.bank = None
+            parser = AuthorizationLocation()
+            parser.feed(page.content.decode())
+            self.assertEqual(parser.locations, ['bank-' + self.connection.key])
             self.assertNotIn('/liabilities/get',calls)
             self.assertContains(self.client.post(url,{'action':'finish'}),'Plaid has not confirmed statement access')
             self.assertFalse(BankRefresh.objects.exists())

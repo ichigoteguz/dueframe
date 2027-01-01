@@ -43,7 +43,7 @@
 {% else %}
 <div class="cash-flow-panels">
   {% if schedule_form %}
-  <section class="panel data-card">
+  <section class="panel data-card" data-workspace-anchor="automatic-refresh">
     <h2>Automatic refresh</h2>
     <p>Daily refreshes use the same read-only bank access. New posted transactions await your review; nothing is automatically accepted.</p>
     <form class="form-stack" method="post">{% csrf_token %}{{ schedule_form.as_div }}
@@ -61,12 +61,12 @@
     {% else %}<p>No bank activity notification has been sent yet.</p>{% endif %}
   </section>
   {% endif %}
-  {% if link %}
-  <section class="panel data-card"><h2>{% if link.statement_connection %}Enable statement amounts for {{ link.statement_name }}{% else %}Finish bank sign-in{% endif %}</h2><p>{% if link.statement_connection %}Open Plaid in a new tab and grant statement access to your existing bank connection. Return here and select <strong>Check connection</strong> to verify consent. No new connection is created. You can authorize additional banks afterward; once done, select <strong>Refresh all connections</strong> just once.{% else %}Open Plaid in a new tab and authorize the accounts you want Dueframe to read. Return here and select <strong>Check connection</strong> to finish. Statement access is included automatically where the bank supports it. Then choose <strong>Load bank accounts</strong> to match your accounts.{% endif %}</p>
+  {% if link and not link.statement_connection %}
+  <section class="panel data-card" data-workspace-anchor="bank-sign-in"><h2>Finish bank sign-in</h2><p>Open Plaid in a new tab and authorize the accounts you want Dueframe to read. Return here and select <strong>Check connection</strong> to finish. Statement access is included automatically where the bank supports it. Then choose <strong>Load bank accounts</strong> to match your accounts.</p>
     <div class="actions"><a class="button primary" href="{{ link.url }}" target="_blank" rel="noopener noreferrer">Open Plaid sign-in</a><form method="post">{% csrf_token %}<button class="button secondary" name="action" value="finish" type="submit">Check connection</button></form><form method="post">{% csrf_token %}<button class="button secondary" name="action" value="cancel_link" type="submit">Cancel sign-in</button></form></div>
   </section>
-  {% else %}
-  <section class="panel data-card"><h2>{% if connections %}Connect another bank{% else %}Connect a bank{% endif %}</h2>
+  {% elif not link %}
+  <section class="panel data-card" data-workspace-anchor="bank-sign-in"><h2>{% if connections %}Connect another bank{% else %}Connect a bank{% endif %}</h2>
     {% if not sandbox %}<p>Check your plan and usage in the <a href="https://dashboard.plaid.com/overview" rel="noreferrer">Plaid Dashboard</a>. Plaid’s <a href="https://plaid.com/docs/account/billing/#trial-plans" rel="noreferrer">free Trial</a> allows up to 10 bank logins in total, including ones you later disconnect.</p>{% endif %}
     <form class="form-stack" method="post">{% csrf_token %}<label class="check-label"><input type="checkbox" name="confirm_trial" value="yes" required>{% if sandbox %}Use fictional Sandbox accounts{% else %}My Plaid Dashboard shows the free Trial plan{% endif %}</label><button class="button primary" name="action" value="start" type="submit">{% if connections %}Add another bank{% else %}Start bank sign-in{% endif %}</button></form>
   </section>
@@ -75,8 +75,9 @@
   {% if connections %}
   <section class="card-grid" aria-label="Connected banks">
     {% for key, name, rename_form, coverage in connections %}
-    <article class="panel data-card">
+    <article class="panel data-card" data-workspace-anchor="bank-{{ key }}">
       <h2>{{ name }}</h2>
+      {% if error and key == selected_key %}<p class="notice" role="alert">{{ error }}</p>{% endif %}
       {% if form and key == selected_key %}
         <p>Choose a <a href="{% url 'accounts' %}">Dueframe account</a> of the same kind. Preview and Save account match both save this choice. You cannot change the match later. {% help_tip 'bank_match' %}</p>
         {% if mappings %}<ul>{% for bank, account in mappings %}{% if account %}<li>{{ bank.name }}{% if bank.mask %} · ending {{ bank.mask }}{% endif %} is mapped to {{ account }}.</li>{% endif %}{% endfor %}</ul>{% endif %}
@@ -84,18 +85,27 @@
       {% else %}
         <form method="post">{% csrf_token %}<input type="hidden" name="connection" value="{{ key }}"><button class="button secondary" name="action" value="accounts" type="submit">Load bank accounts</button></form>
       {% endif %}
+      <div data-workspace-anchor="bank-{{ key }}-statements">
       {% if coverage %}{% include 'ledger/statement_coverage_notice.html' with access=coverage only %}{% if not coverage.can_enable and coverage.status == 'permission_required' %}<p class="quiet">Match a credit card to enable its statement amounts.</p>{% endif %}{% endif %}
-      {% if not link and coverage.can_enable %}<details><summary>Enable statement amounts</summary>
+      {% if link.statement_connection == key %}
+      <section aria-label="Statement authorization" class="notice" role="region">
+        <h3>Enable statement amounts for {{ name }}</h3>
+        <p>Open Plaid in a new tab and grant statement access to this existing bank. Return here and select <strong>Check connection</strong>. No new connection is created. Authorize the other banks, then refresh all connections once.</p>
+        {% if error %}<p role="alert">{{ error }}</p>{% endif %}
+        <div class="actions"><a class="button primary" href="{{ link.url }}" target="_blank" rel="noopener noreferrer">Open Plaid sign-in</a><form method="post">{% csrf_token %}<button class="button secondary" name="action" value="finish" type="submit">Check connection</button></form><form method="post">{% csrf_token %}<button class="button secondary" name="action" value="cancel_link" type="submit">Cancel sign-in</button></form></div>
+      </section>
+      {% elif not link and coverage.can_enable %}<details data-workspace-details="bank-{{ key }}-enable"><summary>Enable statement amounts</summary>
         {% if coverage.status == 'not_offered' %}<p>Statement data was not offered at the last check. Institution coverage does not change often; retry if you believe support has changed. An unsuccessful check leaves the connection unchanged.</p>{% else %}<p>This existing connection needs additional read-only permission for statement amounts. New connections request the permission automatically where supported.</p>{% endif %}
         <p>Only enable this separate product if your Plaid Dashboard confirms the free Trial plan. Authorize each eligible bank, then refresh all connections once.{% if not sandbox %} <a href="https://dashboard.plaid.com/overview" rel="noreferrer">Check plan</a>.{% endif %}</p>
         <form class="form-stack" method="post">{% csrf_token %}<input type="hidden" name="connection" value="{{ key }}"><label class="check-label"><input type="checkbox" name="confirm_trial" value="yes" required>{% if sandbox %}Use fictional Sandbox accounts{% else %}My Plaid Dashboard shows the free Trial plan{% endif %}</label><button class="button secondary" name="action" value="start_statement_access" type="submit">Enable statement amounts</button></form>
       </details>{% elif not link and not coverage or not link and coverage.status == 'unknown' %}<form method="post">{% csrf_token %}<input type="hidden" name="connection" value="{{ key }}"><button class="button secondary" name="action" value="check_statement_coverage" type="submit">Check statement availability</button></form>{% endif %}
-      <details{% if rename_form.is_bound %} open{% endif %}>
+      </div>
+      <details data-workspace-details="bank-{{ key }}-rename"{% if rename_form.is_bound %} open{% endif %}>
         <summary>Rename connection</summary>
         <p>Only the name shown in Dueframe changes. Your bank login and account matches stay in place.</p>
         <form class="form-stack" method="post">{% csrf_token %}<input type="hidden" name="connection" value="{{ key }}">{{ rename_form.as_div }}<button class="button secondary" name="action" value="rename" type="submit">Save name</button></form>
       </details>
-      <details>
+      <details data-workspace-details="bank-{{ key }}-disconnect">
         <summary>Disconnect {{ name }}</summary>
         <p>Saved transactions and reviews stay in Dueframe.{% if not sandbox %} This login still counts toward the Trial limit.{% endif %}</p>
         <form class="form-stack" method="post">{% csrf_token %}<input type="hidden" name="connection" value="{{ key }}"><label class="check-label"><input type="checkbox" name="confirm_disconnect" value="yes" required>Revoke access to this bank login</label><button class="button secondary" name="action" value="disconnect" type="submit">Disconnect</button></form>

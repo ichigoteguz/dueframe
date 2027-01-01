@@ -10,6 +10,7 @@
   <script src="{% static 'ledger/theme.js' %}?v=2"></script>
   <link rel="stylesheet" href="{% static 'ledger/app.css' %}?v=22">
   <script defer src="{% static 'ledger/app.js' %}?v=15"></script>
+  {% if user.is_authenticated %}<script defer src="{% static 'ledger/workspace.js' %}?v=1"></script>{% endif %}
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>

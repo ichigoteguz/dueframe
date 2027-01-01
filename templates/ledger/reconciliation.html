@@ -12,7 +12,7 @@
     <table class="tracker">
       <thead><tr><th scope="col">Transaction</th><th scope="col">Possible match</th><th scope="col">Amount</th><th scope="col">Posting gap</th><th scope="col">Action</th></tr></thead>
       <tbody>{% for entry, other, gap in merge_pairs %}
-        <tr><th scope="row">{{ entry.description }}<div class="quiet">{{ entry.posted_on|date:'M j, Y' }} · {% include 'ledger/transaction_accounts.html' %}</div></th>
+        <tr data-workspace-anchor="merge-{{ entry.pk }}-{{ other.pk }}"><th scope="row">{{ entry.description }}<div class="quiet">{{ entry.posted_on|date:'M j, Y' }} · {% include 'ledger/transaction_accounts.html' %}</div></th>
           <td data-label="Possible match">{{ other.description }}<div class="quiet">{{ other.posted_on|date:'M j, Y' }} · {% include 'ledger/transaction_accounts.html' with entry=other %}</div></td>
           <td data-label="Amount">{{ entry.amount_cents|money }}</td>
           <td data-label="Posting gap">{% if gap %}{{ gap }} business day{{ gap|pluralize }}{% elif entry.posted_on == other.posted_on %}Same day{% else %}0 business days{% endif %}</td>
@@ -27,7 +27,7 @@
   {% if obligation_link_page %}
   <ul class="allocation-list">
     {% for entry in obligation_link_page %}
-    <li><a href="{% url 'transaction_obligations' entry.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ entry.description }}</a><span>{{ entry.posted_on|date:'M j' }} · {{ entry.amount_cents|money }}</span></li>
+    <li data-workspace-anchor="link-{{ entry.pk }}"><a href="{% url 'transaction_obligations' entry.pk %}?next={{ request.get_full_path|urlencode:'' }}">{{ entry.description }}</a><span>{{ entry.posted_on|date:'M j' }} · {{ entry.amount_cents|money }}</span></li>
     {% endfor %}
   </ul>
   {% if obligation_link_page.has_other_pages %}<nav class="pagination" aria-label="Transactions to link">
@@ -39,7 +39,7 @@
   <div class="panel-head"><h2>Unreconciled records {% help_tip 'plan_unreconciled' %}</h2></div>
   <div class="payment-list">
   {% for source, candidates, bank_candidates in rows %}
-    <article class="payment-item">
+    <article class="payment-item" data-workspace-anchor="source-{{ source.type }}-{{ source.record.pk }}">
       <div class="card-title"><div><h2>{{ source.description }}</h2><p>{{ source.posted_on|date:'M j, Y' }} · {{ source.account }}</p></div><div class="payment-total"><strong>{{ source.cents|money }}</strong><span class="status neutral">{{ source.type|capfirst }}</span></div></div>
       {% if bank_candidates %}
       <p>Possible existing bank transactions — check the posted date, account and saved classification.</p>
@@ -65,7 +65,7 @@
         <button class="button primary compact" type="submit">Link transaction</button>
       </form>
       {% elif not bank_candidates %}<p>No existing match found. Add only if there is no imported transaction for this record.</p><a class="button secondary compact" href="{% url 'transaction_from_source' source.type source.record.pk %}?next={{ request.get_full_path|urlencode:'' }}">Add from record</a>{% endif %}
-      {% if candidates or bank_candidates %}<details><summary>None of these are the same transaction?</summary><a href="{% url 'transaction_from_source' source.type source.record.pk %}?distinct=yes&amp;next={{ request.get_full_path|urlencode:'' }}">Add a genuinely separate transaction</a></details>{% endif %}
+      {% if candidates or bank_candidates %}<details data-workspace-details="source-{{ source.type }}-{{ source.record.pk }}-distinct"><summary>None of these are the same transaction?</summary><a href="{% url 'transaction_from_source' source.type source.record.pk %}?distinct=yes&amp;next={{ request.get_full_path|urlencode:'' }}">Add a genuinely separate transaction</a></details>{% endif %}
     </article>
   {% empty %}<p class="empty standalone">No unreconciled records for this month.</p>{% endfor %}
   </div>

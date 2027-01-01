@@ -20,7 +20,7 @@
   {% if update.phase != 'unavailable' and update.phase != 'attention' %}
   <div class="actions">
     <form method="post">{% csrf_token %}<button class="button secondary" name="action" value="check" type="submit">Check for updates</button></form>
-    {% if update.available.compatible %}<details><summary>Install update</summary><form method="post">{% csrf_token %}
+    {% if update.available.compatible %}<details data-workspace-details="install-update"><summary>Install update</summary><form method="post">{% csrf_token %}
       <input name="version" type="hidden" value="{{ update.available.version }}">
       <p>Dueframe will be briefly unavailable while it installs the update.</p>
       <button class="button primary" name="action" value="install" type="submit">Confirm update</button>
