@@ -1,4 +1,5 @@
 {% extends 'demo/base.html' %}{% load ledger_display %}
+{% block introduction %}<p>The full app also supports exact and ranged amount filters, bank-prioritized reconciliation and links from outgoing loans to receivables.</p>{% endblock %}
 {% block content %}
 <section class="panel tracker-panel transactions-panel">
   <div class="panel-head"><h2>{{ current|date:'F Y' }} transactions</h2></div>

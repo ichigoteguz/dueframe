@@ -34,6 +34,7 @@ def sections():
     state = ('state', 'Payment status', [('', 'All statuses'), *PaymentState.choices])
     kinds = [TransactionKind.EXPENSE, TransactionKind.REFUND, TransactionKind.EARNED, TransactionKind.CARD_PAYMENT]
     kind = ('kind', 'Transaction type', [('', 'All types'), *((value, value.label) for value in kinds)])
+    amount = ('amount-filter', 'Sample amount filter', [('', 'All amounts'), ('exact-48', '$48 exact'), ('min-50', '$50 or more'), ('range-40-100', '$40–$100')])
     return {
         '': ('Overview', '▦', 'dashboard', 'overview', []),
         'tracker': ('Monthly tracker', '☷', 'tracker', 'tracker', [MONTH, route, status]),
@@ -41,7 +42,7 @@ def sections():
         'payments': ('Payment history', '↗', 'payments', 'payments', [state]),
         'forecast': ('Cash-flow forecast', '↝', 'forecast', 'forecast', [WINDOW]),
         'accounts': ('Accounts', '▤', 'accounts', 'accounts', []),
-        'transactions': ('Transactions', '≡', 'transactions', 'transactions', [MONTH, kind]),
+        'transactions': ('Transactions', '≡', 'transactions', 'transactions', [MONTH, kind, amount]),
         'budgets': ('Budgets & reports', '◫', 'budgets', 'budgets', [MONTH]),
         'receivables': ('Money owed to you', '↙', 'receivables', 'receivables', []),
         'data': ('Import & export', '⇅', None, 'imports', []),
@@ -57,6 +58,7 @@ def seed():
         PaymentState, Rule, SpendingCategory, TrackerPreferences, TransactionEntry, TransactionKind, Receivable, ReceivableRepayment,
     )
     from ledger.services import generate_through, month_of, record_payment, shift_month
+    from ledger.bank_dues import save_bank_statement
 
     call_command('prepare_review', verbosity=0)
     current = month_of(SAMPLE_DATE)
@@ -72,6 +74,21 @@ def seed():
     bill = Obligation.objects.get(billing_month=previous, label='Northline Fiber')
     record_payment(Payment(funding=checking, destination=bill.account, amount_cents=6500,
                            state=PaymentState.POSTED, posted_on=bill.due_on), [(bill, 6500)])
+    # Fictional historical estimate and issued statement use the same payment amounts
+    # as the original demo. No external connections or real private data.
+    bill.confirmed_cents = 6500
+    bill.save(update_fields=['confirmed_cents'])
+    current_fiber = Obligation.objects.get(billing_month=current, label='Northline Fiber')
+    current_fiber.confirmed_cents = None
+    current_fiber.expected_cents = 6500
+    current_fiber.expected_history_count = 1
+    current_fiber.save(update_fields=['confirmed_cents', 'expected_cents', 'expected_history_count'])
+    card_bill = Obligation.objects.get(billing_month=current, label='Harbor Rewards')
+    card_bill.confirmed_cents = None
+    card_bill.save(update_fields=['confirmed_cents'])
+    save_bank_statement(card, {'closed_on': SAMPLE_DATE-timedelta(days=20),
+                               'due_on': card_bill.due_on, 'balance_cents': 24890,
+                               'minimum_cents': 2500})
 
     receivable = Receivable.objects.create(debtor='Example borrower', description='Shared travel advance',
                                             principal_cents=12000, opened_on=SAMPLE_DATE-timedelta(days=15),
@@ -124,7 +141,10 @@ def render_pages(output):
             current = page_path(section, filters, selected)
             context = {}
             if view:
-                response = client.get(reverse(view), {key: value for key, value in selected.items() if value})
+                query = {key: value for key, value in selected.items() if value and key != 'amount-filter'}
+                query.update({'exact-48': {'amount': '48.00'}, 'min-50': {'min_amount': '50.00'},
+                              'range-40-100': {'min_amount': '40.00', 'max_amount': '100.00'}}.get(selected.get('amount-filter'), {}))
+                response = client.get(reverse(view), query)
                 if response.status_code != 200 or response.context is None:
                     raise RuntimeError(f'{view} did not render a demo context (HTTP {response.status_code})')
                 context = response.context.flatten()

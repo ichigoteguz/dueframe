@@ -1,6 +1,6 @@
 # Windows release checklist
 
-For a **prerelease**, complete step 1, then run **build-prerelease** on the same revision of `main` with a new version such as `v0.3.1`. The workflow pulls the public image, tests HTTPS and restore with synthetic data, and builds the four files in the **dueframe-release** artifact. Verify the checksums and manifest before attaching those files to a GitHub prerelease at that exact commit. List any outstanding device tests in the notes. This operation leaves the stable channel unchanged.
+For a **prerelease**, complete step 1, then run **build-prerelease** on the same revision of `main` with a new version such as `v0.3.1`. The workflow pulls the public image, tests HTTPS and restore with synthetic data, and builds the four files in the **dueframe-release** artifact. Verify the checksums and manifest before attaching those files to a GitHub prerelease at that exact commit. List any outstanding device tests in the notes. Alternatively, run **publish-prerelease** after preparing the image to perform the same checks and publish the four verified assets as a prerelease automatically. Put version-specific notes in `docs/releases/<version>.md`. These operations leave the stable channel unchanged.
 
 For a **stable release**, complete all four steps below.
 

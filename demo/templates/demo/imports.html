@@ -5,7 +5,9 @@
   <section class="panel data-card">
     <h2>Bank connections with Plaid</h2>
     <p>Configure your own Plaid Trial credentials on the Dueframe server. In Bank connections, approve read-only access through Plaid, then match a checking, savings, or credit card account to the corresponding Dueframe account. Preview posted activity and check for overlaps in Import History before saving.</p>
-    <p>Automated tests use mocked Plaid provider responses to cover account linking, transaction previews, review, and duplicate prevention.</p>
+    <p>New bank links request supported credit-card statement permissions. Existing connections can enable them inside the bank card; authorize eligible banks, then refresh once. Linked statement balances, minimum payments and due dates can inform bill targets without replacing manual confirmations. Account details identify coverage that was not offered.</p>
+    <p>Opt into a daily refresh, check live progress, and review new transactions from the persistent in-app notice. Optional ntfy alerts report pending new activity after the selected time. Nothing is automatically accepted.</p>
+    <p>Automated tests use mocked Plaid provider responses to cover account linking, statement availability, transaction previews, review, and duplicate prevention.</p>
     <p><a href="https://github.com/ichigoteguz/dueframe#connect-a-bank-with-the-free-plaid-trial">Plaid setup instructions</a></p>
   </section>
   <section class="panel data-card">

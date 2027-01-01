@@ -52,7 +52,7 @@ def verify(root):
         scenes = []
         for tag, attr, ref in doc.references:
             parsed = urlsplit(ref)
-            if tag == 'a' and attr == 'href' and (ref.startswith(f'{README_URL}#') or ref == f'{README_URL}/releases'):
+            if tag == 'a' and attr == 'href' and (ref.startswith(f'{README_URL}#') or ref in {f'{README_URL}/releases', f'{README_URL}/releases/tag/v0.5.0'}):
                 continue
             target = urlsplit(urljoin(PROJECT_URL + file.removesuffix('index.html'), ref))
             if (parsed.scheme or parsed.netloc or parsed.path.startswith('/')
@@ -73,7 +73,7 @@ def verify(root):
 
     samples = {
         'index.html': ['Fictional data', 'Upcoming obligations', 'Example paycheck'],
-        'tracker/index.html': ['June 2026 obligations', 'Cedar Electric', '$218.75'],
+        'tracker/index.html': ['June 2026 obligations', 'Cedar Electric', '$218.75', 'Bank-reported statement balance', 'Automatic estimate'],
         'tracker/month-2026-05/route-cash/status-completed/index.html': ['May 2026 obligations', 'Northline Fiber'],
         'tracker/route-cash/status-review/index.html': ['Cedar Electric', 'Unknown'],
         'calendar/month-2026-05/index.html': ['May 2026', 'Harbor Rewards'],
@@ -83,11 +83,13 @@ def verify(root):
         'forecast/days-90/index.html': ['Sep 12, 2026', 'Example paycheck'],
         'accounts/index.html': ['Everyday checking', '$2,645.28'],
         'transactions/month-2026-05/kind-earned/index.html': ['Example paycheck', '$950.00'],
+        'transactions/amount-filter-exact-48/index.html': ['City transit pass', '$48.00'],
+        'transactions/amount-filter-range-40-100/index.html': ['Sample Market', 'City transit pass'],
         'budgets/index.html': ['Groceries', '$81.12', '$198.88', 'Jan 2026'],
         'budgets/month-2026-05/index.html': ['Groceries', '$67.95', '$212.05'],
         'receivables/index.html': ['Example borrower', '$120.00', '$45.00', '$75.00', 'Overdue', 'Next unpaid installment', '$35.00'],
-        'data/index.html': ['Imports are disabled', 'Capital One is the only institution tested', 'mocked Plaid'],
-        'about/index.html': ['Developed with OpenAI Codex', 'View Windows downloads', '#use-android-brave-over-your-home-vpn'],
+        'data/index.html': ['Imports are disabled', 'Capital One is the only institution tested', 'mocked Plaid', 'refresh once', 'persistent in-app notice'],
+        'about/index.html': ['Developed with OpenAI Codex', 'View Windows downloads', 'v0.5.0 feature demo', 'release notes and downloads', '#use-android-brave-over-your-home-vpn'],
     }
     for file, expected in samples.items():
         for value in expected:
@@ -97,6 +99,7 @@ def verify(root):
         'tracker/month-2026-05/route-cash/status-completed/index.html': 'Harbor Rewards',
         'payments/state-processing/index.html': 'Northline Fiber',
         'transactions/month-2026-05/kind-earned/index.html': 'Sample Market',
+        'transactions/amount-filter-exact-48/index.html': 'Sample Market',
     }.items():
         if excluded in markup[file]:
             raise ValueError(f'{file} unexpectedly shows {excluded!r}')
